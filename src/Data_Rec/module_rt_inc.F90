@@ -256,6 +256,9 @@ module module_rt_inc
       ! directly to this memory and reads/writes it on every regrid, so it
       ! must be real, persistent storage rather than a computed expression.
       REAL,    allocatable, DIMENSION(:,:)   :: SMCRATIO1_BUF,SMCRATIO2_BUF,SMCRATIO3_BUF,SMCRATIO4_BUF
+      ! Persistent backing buffers for the sh2oratio1-4 NUOPC import fields
+      ! (MPAS -> hydro sh2o ratio), mirroring SMCRATIO1_BUF above.
+      REAL,    allocatable, DIMENSION(:,:)   :: SH2ORATIO1_BUF,SH2ORATIO2_BUF,SH2ORATIO3_BUF,SH2ORATIO4_BUF
       INTEGER, allocatable, DIMENSION(:,:)   :: VEGTYP
       REAL, allocatable, DIMENSION(:,:)      :: OV_ROUGH2d
       !REAL,    allocatable, DIMENSION(:)   :: SLDPTH

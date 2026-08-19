@@ -66,7 +66,7 @@ module wrfhydro_nuopc_fields
   ! logical, parameter :: EXPORT_SH20 = .false.
 
   ! Initialize metadata at runtime without constructing the ESMF members.
-  type(cap_fld_type), target :: cap_fld_list(21)
+  type(cap_fld_type), target :: cap_fld_list(25)
   logical :: cap_fld_list_initialized = .false.
 
   public cap_fld_list
@@ -123,22 +123,62 @@ contains
 !       "inst_soil_temperature", "stc", &
 !       "K     ", ESMF_REGRIDMETHOD_CONSERVE, &
 !       TMP_IMPORT_T, EXPORT_F, 288.d0, 3)
+!    call set_field_metadata(cap_fld_list(1), &
+!         "liquid_fraction_of_soil_moisture_layer_1", "sh2ox1", &
+!         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
+!         IMPORT_T, EXPORT_SH20, 0.20d0)
+!    call set_field_metadata(cap_fld_list(2), &
+!         "liquid_fraction_of_soil_moisture_layer_2", "sh2ox2", &
+!         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
+!         IMPORT_T, EXPORT_SH20, 0.20d0)
+!    call set_field_metadata(cap_fld_list(3), &
+!         "liquid_fraction_of_soil_moisture_layer_3", "sh2ox3", &
+!         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
+!         IMPORT_T, EXPORT_SH20, 0.20d0)
+!    call set_field_metadata(cap_fld_list(4), &
+!         "liquid_fraction_of_soil_moisture_layer_4", "sh2ox4", &
+!         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
+!         IMPORT_T, EXPORT_SH20, 0.20d0)
+
+    !!!! SH2O: liquid soil moisture !!!!
+    ! MPAS -> hydro leg: import-only, carries the current/previous sh2o
+    ! ratio computed on the MPAS side.
     call set_field_metadata(cap_fld_list(1), &
-         "liquid_fraction_of_soil_moisture_layer_1", "sh2ox1", &
-         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_SH20, 0.20d0)
+         "soil_liquid_fraction_ratio_layer_1", "sh2oratio1", &
+         "-", ESMF_REGRIDMETHOD_CONSERVE, &
+         IMPORT_T, EXPORT_F, 1.0d0)
     call set_field_metadata(cap_fld_list(2), &
-         "liquid_fraction_of_soil_moisture_layer_2", "sh2ox2", &
-         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_SH20, 0.20d0)
+         "soil_liquid_fraction_ratio_layer_2", "sh2oratio2", &
+         "-", ESMF_REGRIDMETHOD_CONSERVE, &
+         IMPORT_T, EXPORT_F, 1.0d0)
     call set_field_metadata(cap_fld_list(3), &
-         "liquid_fraction_of_soil_moisture_layer_3", "sh2ox3", &
-         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_SH20, 0.20d0)
+         "soil_liquid_fraction_ratio_layer_3", "sh2oratio3", &
+         "-", ESMF_REGRIDMETHOD_CONSERVE, &
+         IMPORT_T, EXPORT_F, 1.0d0)
     call set_field_metadata(cap_fld_list(4), &
-         "liquid_fraction_of_soil_moisture_layer_4", "sh2ox4", &
+         "soil_liquid_fraction_ratio_layer_4", "sh2oratio4", &
+         "-", ESMF_REGRIDMETHOD_CONSERVE, &
+         IMPORT_T, EXPORT_F, 1.0d0)
+    ! hydro -> MPAS leg: export-only, carries WRF-Hydro's actual (real, not
+    ! ratio) sh2o. Distinct name/standard name from sh2o1-4 so the
+    ! two directions never share a field or its backing memory.
+    call set_field_metadata(cap_fld_list(5), &
+         "liquid_fraction_of_soil_moisture_layer_1_returned","sh2oret1", &
          "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_SH20, 0.20d0)
+         IMPORT_F, EXPORT_SMC, 0.20d0)
+    call set_field_metadata(cap_fld_list(6), &
+         "liquid_fraction_of_soil_moisture_layer_2_returned","sh2oret2", &
+         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
+         IMPORT_F, EXPORT_SMC, 0.20d0)
+    call set_field_metadata(cap_fld_list(7), &
+         "liquid_fraction_of_soil_moisture_layer_3_returned","sh2oret3", &
+         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
+         IMPORT_F, EXPORT_SMC, 0.20d0)
+    call set_field_metadata(cap_fld_list(8), &
+         "liquid_fraction_of_soil_moisture_layer_4_returned","sh2oret4", &
+         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
+         IMPORT_F, EXPORT_SMC, 0.20d0)
+
 !    call set_field_metadata(cap_fld_list(8), &
 !         "soil_moisture_fraction_layer_1", "smc1", &
 !         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
@@ -155,83 +195,92 @@ contains
 !         "soil_moisture_fraction_layer_4", "smc4", &
 !         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
 !         IMPORT_T, EXPORT_SMC, 0.20d0)
+
+    !!!! SMC: total soil moisture !!!!
     ! MPAS -> hydro leg: import-only, carries the current/previous smois
     ! ratio computed on the MPAS side.
-    call set_field_metadata(cap_fld_list(5), &
+    call set_field_metadata(cap_fld_list(9), &
          "soil_moisture_ratio_layer_1", "smcratio1", &
          "-", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 1.0d0)
-    call set_field_metadata(cap_fld_list(6), &
+    call set_field_metadata(cap_fld_list(10), &
          "soil_moisture_ratio_layer_2", "smcratio2", &
          "-", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 1.0d0)
-    call set_field_metadata(cap_fld_list(7), &
+    call set_field_metadata(cap_fld_list(11), &
          "soil_moisture_ratio_layer_3", "smcratio3", &
          "-", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 1.0d0)
-    call set_field_metadata(cap_fld_list(8), &
+    call set_field_metadata(cap_fld_list(12), &
          "soil_moisture_ratio_layer_4", "smcratio4", &
          "-", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 1.0d0)
     ! hydro -> MPAS leg: export-only, carries WRF-Hydro's actual (real, not
     ! ratio) soil moisture. Distinct name/standard name from smc1-4 so the
     ! two directions never share a field or its backing memory.
-    call set_field_metadata(cap_fld_list(9), &
+    call set_field_metadata(cap_fld_list(13), &
          "soil_moisture_fraction_layer_1_returned","smcret1", &
          "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_F, EXPORT_SMC, 0.20d0)
-    call set_field_metadata(cap_fld_list(10), &
+    call set_field_metadata(cap_fld_list(14), &
          "soil_moisture_fraction_layer_2_returned","smcret2", &
          "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_F, EXPORT_SMC, 0.20d0)
-    call set_field_metadata(cap_fld_list(11), &
+    call set_field_metadata(cap_fld_list(15), &
          "soil_moisture_fraction_layer_3_returned","smcret3", &
          "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_F, EXPORT_SMC, 0.20d0)
-    call set_field_metadata(cap_fld_list(12), &
+    call set_field_metadata(cap_fld_list(16), &
          "soil_moisture_fraction_layer_4_returned","smcret4", &
          "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_F, EXPORT_SMC, 0.20d0)
+
+    !!!! STC: soil temperature !!!!
     ! MPAS -> hydro leg: soil temperature
-    call set_field_metadata(cap_fld_list(13), &
+    call set_field_metadata(cap_fld_list(17), &
          "soil_temperature_layer_1", "stc1", &
          "K", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 288.d0)
-    call set_field_metadata(cap_fld_list(14), &
+    call set_field_metadata(cap_fld_list(18), &
          "soil_temperature_layer_2", "stc2", &
          "K     ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 288.d0)
-    call set_field_metadata(cap_fld_list(15), &
+    call set_field_metadata(cap_fld_list(19), &
          "soil_temperature_layer_3", "stc3", &
          "K     ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 288.d0)
-    call set_field_metadata(cap_fld_list(16), &
+    call set_field_metadata(cap_fld_list(20), &
          "soil_temperature_layer_4", "stc4", &
          "K     ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 288.d0)
+
+    !!!! Static fields !!!!
     ! static fields
-    call set_field_metadata(cap_fld_list(17), &
+    call set_field_metadata(cap_fld_list(21), &
          "soil_porosity", "smcmax1", &
          "1     ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_F, EXPORT_F, 0.45d0)
-    call set_field_metadata(cap_fld_list(18), &
+    call set_field_metadata(cap_fld_list(22), &
          "vegetation_type", "vegtyp", &
          "1     ", ESMF_REGRIDMETHOD_NEAREST_STOD, &
          IMPORT_F, EXPORT_F, 16.0d0)
+
+    !!!! Runoff: surface and subsurface runoff terms !!!!
     ! hydro -> MPAS leg: surface head
-    call set_field_metadata(cap_fld_list(19), &
+    call set_field_metadata(cap_fld_list(23), &
          "surface_water_depth", "sfchead", &
          "mm    ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_F, EXPORT_SF_HEAD, 0.00d0)
     ! MPAS -> hydro leg: infiltration excess and soil drainage
-    call set_field_metadata(cap_fld_list(20), &
+    call set_field_metadata(cap_fld_list(24), &
          "time_step_infiltration_excess", "infxsrt", &
          "mm    ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 0.00d0)
-    call set_field_metadata(cap_fld_list(21), &
+    call set_field_metadata(cap_fld_list(25), &
          "soil_column_drainage", "soldrain", &
          "mm    ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 0.00d0)
+
     ! These accumulated variables remain disabled: they may alias infxsrt
     ! and soldrain on the MPAS side and have caused runtime failures.
     !call set_field_metadata(cap_fld_list(22), &
@@ -357,6 +406,7 @@ contains
       ! print *, trim(fieldList(n)%st_name), ": ad_import=", fieldList(n)%ad_import
       ! stop "debug"
       ! check realize import
+
       if (fieldList(n)%ad_import) then
         if (realizeAllImport) then
           realizeImport = .true.
@@ -490,6 +540,7 @@ contains
     rc = ESMF_SUCCESS
 
     do n=lbound(fieldList,1),ubound(fieldList,1)
+
       ! check realize import
       if (fieldList(n)%ad_import) then
         if (realizeAllImport) then
@@ -597,13 +648,13 @@ contains
     ! liquid soil moisture content
     !call ESMF_StateGet(importState,itemSearch="slc", itemCount=s_slc, rc=rc)
     !call check(rc, __LINE__, file)
-    call ESMF_StateGet(importState,itemSearch="sh2ox1",itemCount=s_slc1, rc=rc)
+    call ESMF_StateGet(importState,itemSearch="sh2oratio1",itemCount=s_slc1, rc=rc)
     call check(rc, __LINE__, file)
-    call ESMF_StateGet(importState,itemSearch="sh2ox2",itemCount=s_slc2, rc=rc)
+    call ESMF_StateGet(importState,itemSearch="sh2oratio2",itemCount=s_slc2, rc=rc)
     call check(rc, __LINE__, file)
-    call ESMF_StateGet(importState,itemSearch="sh2ox3",itemCount=s_slc3, rc=rc)
+    call ESMF_StateGet(importState,itemSearch="sh2oratio3",itemCount=s_slc3, rc=rc)
     call check(rc, __LINE__, file)
-    call ESMF_StateGet(importState,itemSearch="sh2ox4",itemCount=s_slc4, rc=rc)
+    call ESMF_StateGet(importState,itemSearch="sh2oratio4",itemCount=s_slc4, rc=rc)
     call check(rc, __LINE__, file)
     !if (s_slc.gt.0) then
     !  c_slc = NUOPC_IsConnected(importState, fieldName="slc")
@@ -611,10 +662,10 @@ contains
     !        (s_slc3.gt.0) .and. (s_slc4.gt.0)) then
     if ((s_slc1.gt.0) .and. (s_slc2.gt.0) .and. &
             (s_slc3.gt.0) .and. (s_slc4.gt.0)) then
-      c_slc = (NUOPC_IsConnected(importState, fieldName="sh2ox1") .and. &
-               NUOPC_IsConnected(importState, fieldName="sh2ox2") .and. &
-               NUOPC_IsConnected(importState, fieldName="sh2ox3") .and. &
-               NUOPC_IsConnected(importState, fieldName="sh2ox4"))
+      c_slc = (NUOPC_IsConnected(importState, fieldName="sh2oratio1") .and. &
+               NUOPC_IsConnected(importState, fieldName="sh2oratio2") .and. &
+               NUOPC_IsConnected(importState, fieldName="sh2oratio3") .and. &
+               NUOPC_IsConnected(importState, fieldName="sh2oratio4"))
     else
       c_slc = .false.
     end if
@@ -1000,6 +1051,7 @@ contains
     integer,          intent(out) :: rc
     ! local variables
     character(len=16)       :: cmemflg
+    character(*), parameter :: method = "field_create->field_create_mesh"
 
     real(ESMF_KIND_R8), pointer :: p(:)   ! mesh element field is 1D local array
 
@@ -1021,8 +1073,21 @@ contains
        call check(rc, __LINE__, file)
        call ESMF_FieldGet(field_create, farrayPtr=p, rc=rc)
        call check(rc, __LINE__, file)
-       ! p = -9999.0d0
-       p = 0.0
+       ! Seed with a sentinel, not a plausible value. Mesh elements outside
+       ! the WRF-Hydro grid footprint are never written by the grid->mesh
+       ! regrid (zeroregion=SELECT in regrid_export_grid_to_mesh only
+       ! updates mapped elements), and the mesh-to-mesh NUOPC connector
+       ! copies every element unconditionally -- so whatever this field is
+       ! seeded with here is what the receiving side sees for those
+       ! out-of-footprint elements on every single exchange. A plausible
+       ! fill value (e.g. 0.0, or a field's nominal default) is silently
+       ! indistinguishable from real data on the receiving side; this
+       ! sentinel lets the receiver detect and skip those elements instead
+       ! (see mpas_fields.F90 update_import_fields_before_advance).
+       ! -9999.0 (not ESMF_MISSING_VALUE = 9.99e20) so it survives an exact
+       ! round-trip through MPAS's single-precision buffers unchanged: it
+       ! is exactly representable in both real*4 and real*8, unlike 9.99e20.
+       p = -9999.0_ESMF_KIND_R8
 
        ! print *, "=== WRFH: realize, success field created mesh: ", trim(fld_name)
 
@@ -1228,29 +1293,51 @@ contains
         !    ungriddedLBound=(/1/), ungriddedUBound=(/nlst(did)%nsoil/), &
         !    indexflag=ESMF_INDEX_DELOCAL, rc=rc)
         !  call check(rc, __LINE__, file)
-        case ('sh2ox1')
+        case ('sh2oratio1')
+          rt_domain(did)%sh2oratio1_buf = 1.0
+          field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
+            farray=rt_domain(did)%sh2oratio1_buf, &
+            indexflag=ESMF_INDEX_DELOCAL, rc=rc)
+          call check(rc, __LINE__, file)
+        case ('sh2oratio2')
+          rt_domain(did)%sh2oratio2_buf = 1.0
+          field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
+            farray=rt_domain(did)%sh2oratio2_buf, &
+            indexflag=ESMF_INDEX_DELOCAL, rc=rc)
+          call check(rc, __LINE__, file)
+        case ('sh2oratio3')
+          rt_domain(did)%sh2oratio3_buf = 1.0
+          field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
+            farray=rt_domain(did)%sh2oratio3_buf, &
+            indexflag=ESMF_INDEX_DELOCAL, rc=rc)
+          call check(rc, __LINE__, file)
+        case ('sh2oratio4')
+          rt_domain(did)%sh2oratio4_buf = 1.0
+          field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
+            farray=rt_domain(did)%sh2oratio4_buf, &
+            indexflag=ESMF_INDEX_DELOCAL, rc=rc)
+          call check(rc, __LINE__, file)
+        case ('sh2oret1')
           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
             farray=rt_domain(did)%sh2ox(:,:,1), &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
-        case ('sh2ox2')
+        case ('sh2oret2')
           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
             farray=rt_domain(did)%sh2ox(:,:,2), &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
-        case ('sh2ox3')
+        case ('sh2oret3')
           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
             farray=rt_domain(did)%sh2ox(:,:,3), &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
-        case ('sh2ox4')
+        case ('sh2oret4')
           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
             farray=rt_domain(did)%sh2ox(:,:,4), &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
         case ('smcratio1')
-           ! print *, "rt_domain(did)%smc(1:2,1:2,1) = ", rt_domain(did)%smc(1:2,1:2,1)
-
            rt_domain(did)%smcratio1_buf = 1.0
            field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
             farray=rt_domain(did)%smcratio1_buf, &
@@ -1589,6 +1676,8 @@ contains
 
     rc = ESMF_SUCCESS
 
+    print *, "ADCHECK_Hydro_copy2hyd"
+
     call ESMF_StateGet(state,itemCount=itemCount, rc=rc)
     call check(rc, __LINE__, file)
 
@@ -1606,6 +1695,7 @@ contains
     call check(rc, __LINE__, file)
 
     do n=1, itemCount
+      print *, "ADCHECK_Hydro_copy2hyd: ItemNameList(n)", ItemNameList(n)
       if (itemTypeList(n) == ESMF_STATEITEM_FIELD) then
         call ESMF_StateGet(state, field=field, &
           itemName=itemNameList(n), rc=rc)
@@ -1631,20 +1721,20 @@ contains
           !  rt_domain(did)%sh2ox = farrayPtr3d
           !case ('stc')
           !  rt_domain(did)%stc = farrayPtr3d
-          case ('sh2ox1')
-            rt_domain(did)%sh2ox(:,:,1) = farrayPtr2d
-          case ('sh2ox2')
-            rt_domain(did)%sh2ox(:,:,2) = farrayPtr2d
-          case ('sh2ox3')
-            rt_domain(did)%sh2ox(:,:,3) = farrayPtr2d
-          case ('sh2ox4')
-            rt_domain(did)%sh2ox(:,:,4) = farrayPtr2d
+          case ('sh2oratio1')
+            ! Incoming field is the MPAS current/previous sh2o ratio; apply
+            ! it to the existing hydro sh2o value rather than overwriting it.
+            rt_domain(did)%sh2ox(:,:,1) = rt_domain(did)%sh2ox(:,:,1) * farrayPtr2d
+          case ('sh2oratio2')
+            rt_domain(did)%sh2ox(:,:,2) = rt_domain(did)%sh2ox(:,:,2) * farrayPtr2d
+          case ('sh2oratio3')
+            rt_domain(did)%sh2ox(:,:,3) = rt_domain(did)%sh2ox(:,:,3) * farrayPtr2d
+          case ('sh2oratio4')
+            rt_domain(did)%sh2ox(:,:,4) = rt_domain(did)%sh2ox(:,:,4) * farrayPtr2d
           case ('smcratio1')
             ! Incoming field is the MPAS current/previous smois ratio; apply it
             ! to the existing hydro smc value rather than overwriting it.
-            print *, "ADCHECK: smc1_pre=", rt_domain(did)%smc(50,50,1), "ratio1=", farrayPtr2d(50,50)
             rt_domain(did)%smc(:,:,1) = rt_domain(did)%smc(:,:,1) * farrayPtr2d
-            print *, "ADCHECK: smc1_post=", rt_domain(did)%smc(50,50,1)
           case ('smcratio2')
             rt_domain(did)%smc(:,:,2) = rt_domain(did)%smc(:,:,2) * farrayPtr2d
           case ('smcratio3')
@@ -1711,6 +1801,8 @@ contains
 
     rc = ESMF_SUCCESS
 
+    print *, "ADCHECK_Hydro_copyfhyd"
+
     call ESMF_StateGet(state,itemCount=itemCount, rc=rc)
     call check(rc, __LINE__, file)
 
@@ -1728,6 +1820,7 @@ contains
     call check(rc, __LINE__, file)
 
     do n=1, itemCount
+      print *, "ADCHECK_Hydro_copyfhyd: ItemNameList(n)", ItemNameList(n)
       if (itemTypeList(n) == ESMF_STATEITEM_FIELD) then
         call ESMF_StateGet(state, field=field, &
           itemName=itemNameList(n), rc=rc)
@@ -1753,17 +1846,16 @@ contains
           !  farrayPtr3d = rt_domain(did)%sh2ox
           !case ('stc')
           !  farrayPtr3d = rt_domain(did)%stc
-          case ('sh2ox1')
+          case ('sh2oret1')
             farrayPtr2d = rt_domain(did)%sh2ox(:,:,1)
-          case ('sh2ox2')
+          case ('sh2oret2')
             farrayPtr2d = rt_domain(did)%sh2ox(:,:,2)
-          case ('sh2ox3')
+          case ('sh2oret3')
             farrayPtr2d = rt_domain(did)%sh2ox(:,:,3)
-          case ('sh2ox4')
+          case ('sh2oret4')
             farrayPtr2d = rt_domain(did)%sh2ox(:,:,4)
           case ('smcret1')
             farrayPtr2d = rt_domain(did)%smc(:,:,1)
-            print *, "ADCHECK: smc1_export=", rt_domain(did)%smc(50,50,1)
           case ('smcret2')
             farrayPtr2d = rt_domain(did)%smc(:,:,2)
           case ('smcret3')
@@ -1854,13 +1946,21 @@ contains
           !  missng = any(rt_domain(did)%sh2ox.eq.chkVal)
           !case ('stc')
           !  missng = any(rt_domain(did)%stc.eq.chkVal)
-          case ('sh2ox1')
+          case ('sh2oratio1')
             missng = any(rt_domain(did)%sh2ox(:,:,1).eq.chkVal)
-          case ('sh2ox2')
+          case ('sh2oratio2')
             missng = any(rt_domain(did)%sh2ox(:,:,2).eq.chkVal)
-          case ('sh2ox3')
+          case ('sh2oratio3')
             missng = any(rt_domain(did)%sh2ox(:,:,3).eq.chkVal)
-          case ('sh2ox4')
+          case ('sh2oratio4')
+            missng = any(rt_domain(did)%sh2ox(:,:,4).eq.chkVal)
+          case ('sh2oret1')
+            missng = any(rt_domain(did)%sh2ox(:,:,1).eq.chkVal)
+          case ('sh2oret2')
+            missng = any(rt_domain(did)%sh2ox(:,:,2).eq.chkVal)
+          case ('sh2oret3')
+            missng = any(rt_domain(did)%sh2ox(:,:,3).eq.chkVal)
+          case ('sh2oret4')
             missng = any(rt_domain(did)%sh2ox(:,:,4).eq.chkVal)
           case ('smcratio1')
             missng = any(rt_domain(did)%smc(:,:,1).eq.chkVal)
@@ -1968,16 +2068,28 @@ contains
           !case ('stc')
           !  where (rt_domain(did)%stc.eq.chkVal) &
           !    rt_domain(did)%stc = filVal
-          case ('sh2ox1')
+          case ('sh2oratio1')
             where (rt_domain(did)%sh2ox(:,:,1).eq.chkVal) &
               rt_domain(did)%sh2ox(:,:,1) = filVal
-          case ('sh2ox2')
+          case ('sh2oratio2')
             where (rt_domain(did)%sh2ox(:,:,2).eq.chkVal) &
               rt_domain(did)%sh2ox(:,:,2) = filVal
-          case ('sh2ox3')
+          case ('sh2oratio3')
             where (rt_domain(did)%sh2ox(:,:,3).eq.chkVal) &
               rt_domain(did)%sh2ox(:,:,3) = filVal
-          case ('sh2ox4')
+          case ('sh2oratio4')
+            where (rt_domain(did)%sh2ox(:,:,4).eq.chkVal) &
+              rt_domain(did)%sh2ox(:,:,4) = filVal
+          case ('sh2oret1')
+            where (rt_domain(did)%sh2ox(:,:,1).eq.chkVal) &
+              rt_domain(did)%sh2ox(:,:,1) = filVal
+          case ('sh2oret2')
+            where (rt_domain(did)%sh2ox(:,:,2).eq.chkVal) &
+              rt_domain(did)%sh2ox(:,:,2) = filVal
+          case ('sh2oret3')
+            where (rt_domain(did)%sh2ox(:,:,3).eq.chkVal) &
+              rt_domain(did)%sh2ox(:,:,3) = filVal
+          case ('sh2oret4')
             where (rt_domain(did)%sh2ox(:,:,4).eq.chkVal) &
               rt_domain(did)%sh2ox(:,:,4) = filVal
           case ('smcratio1')

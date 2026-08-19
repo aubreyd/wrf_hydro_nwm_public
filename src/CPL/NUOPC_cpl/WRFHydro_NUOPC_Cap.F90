@@ -1786,6 +1786,59 @@ subroutine CheckImport(gcomp, rc)
        call regrid_import_mesh_to_grid(wrfhydro_grid_l, wrfhydro_mesh, &
             is%wrap%NStateImp(1), did=is%wrap%did, memflg=is%wrap%memr_import)
        ! print *, " -- this is where it was breaking in parallel, still? --"
+
+       ! regrid_import_mesh_to_grid (above) regrids the MPAS soil-moisture
+       ! ratio fields directly into the smcratioK_buf staging arrays (they are
+       ! farray-bound to those buffers, not to smc itself, in
+       ! field_create_grid). Apply the ratios to hydro's smc here.
+       print *, "ADCHECK_Hydro: smcratio1_buf min/max/mean=", &
+         minval(rt_domain(is%wrap%did)%smcratio1_buf), &
+         maxval(rt_domain(is%wrap%did)%smcratio1_buf), &
+         sum(rt_domain(is%wrap%did)%smcratio1_buf)/size(rt_domain(is%wrap%did)%smcratio1_buf)
+       print *, "ADCHECK_Hydro: smc1_pre min/max/mean=", &
+         minval(rt_domain(is%wrap%did)%smc(:,:,1)), &
+         maxval(rt_domain(is%wrap%did)%smc(:,:,1)), &
+         sum(rt_domain(is%wrap%did)%smc(:,:,1))/size(rt_domain(is%wrap%did)%smc(:,:,1))
+
+       rt_domain(is%wrap%did)%smc(:,:,1) = rt_domain(is%wrap%did)%smc(:,:,1) * &
+         rt_domain(is%wrap%did)%smcratio1_buf
+       rt_domain(is%wrap%did)%smc(:,:,2) = rt_domain(is%wrap%did)%smc(:,:,2) * &
+         rt_domain(is%wrap%did)%smcratio2_buf
+       rt_domain(is%wrap%did)%smc(:,:,3) = rt_domain(is%wrap%did)%smc(:,:,3) * &
+         rt_domain(is%wrap%did)%smcratio3_buf
+       rt_domain(is%wrap%did)%smc(:,:,4) = rt_domain(is%wrap%did)%smc(:,:,4) * &
+         rt_domain(is%wrap%did)%smcratio4_buf
+
+       print *, "ADCHECK_Hydro: smc1_post min/max/mean=", &
+         minval(rt_domain(is%wrap%did)%smc(:,:,1)), &
+         maxval(rt_domain(is%wrap%did)%smc(:,:,1)), &
+         sum(rt_domain(is%wrap%did)%smc(:,:,1))/size(rt_domain(is%wrap%did)%smc(:,:,1))
+
+       ! Same pattern for sh2o: regrid_import_mesh_to_grid regrids the MPAS
+       ! sh2o ratio fields into the sh2oratioK_buf staging arrays; apply the
+       ! ratios to hydro's sh2ox here.
+       print *, "ADCHECK_Hydro: sh2oratio1_buf min/max/mean=", &
+         minval(rt_domain(is%wrap%did)%sh2oratio1_buf), &
+         maxval(rt_domain(is%wrap%did)%sh2oratio1_buf), &
+         sum(rt_domain(is%wrap%did)%sh2oratio1_buf)/size(rt_domain(is%wrap%did)%sh2oratio1_buf)
+       print *, "ADCHECK_Hydro: sh2ox1_pre min/max/mean=", &
+         minval(rt_domain(is%wrap%did)%sh2ox(:,:,1)), &
+         maxval(rt_domain(is%wrap%did)%sh2ox(:,:,1)), &
+         sum(rt_domain(is%wrap%did)%sh2ox(:,:,1))/size(rt_domain(is%wrap%did)%sh2ox(:,:,1))
+
+       rt_domain(is%wrap%did)%sh2ox(:,:,1) = rt_domain(is%wrap%did)%sh2ox(:,:,1) * &
+         rt_domain(is%wrap%did)%sh2oratio1_buf
+       rt_domain(is%wrap%did)%sh2ox(:,:,2) = rt_domain(is%wrap%did)%sh2ox(:,:,2) * &
+         rt_domain(is%wrap%did)%sh2oratio2_buf
+       rt_domain(is%wrap%did)%sh2ox(:,:,3) = rt_domain(is%wrap%did)%sh2ox(:,:,3) * &
+         rt_domain(is%wrap%did)%sh2oratio3_buf
+       rt_domain(is%wrap%did)%sh2ox(:,:,4) = rt_domain(is%wrap%did)%sh2ox(:,:,4) * &
+         rt_domain(is%wrap%did)%sh2oratio4_buf
+
+       print *, "ADCHECK_Hydro: sh2ox1_post min/max/mean=", &
+         minval(rt_domain(is%wrap%did)%sh2ox(:,:,1)), &
+         maxval(rt_domain(is%wrap%did)%sh2ox(:,:,1)), &
+         sum(rt_domain(is%wrap%did)%sh2ox(:,:,1))/size(rt_domain(is%wrap%did)%sh2ox(:,:,1))
     end if
 
     ! it is zero here, good!
