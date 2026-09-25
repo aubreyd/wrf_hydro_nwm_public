@@ -230,7 +230,10 @@ CONTAINS
 
   ! allocate land surface grid variables
   allocate( rt_domain(did)%SMC  (IX,JX,NSOIL) )
-            rt_domain(did)%SMC   = 0.25
+            rt_domain(did)%SMC(:,:,1)   = 0.35
+            rt_domain(did)%SMC(:,:,2)   = 0.34
+            rt_domain(did)%SMC(:,:,3)   = 0.31
+            rt_domain(did)%SMC(:,:,4)   = 0.31
   allocate( rt_domain(did)%SMCRATIO1_BUF (IX,JX) )
             rt_domain(did)%SMCRATIO1_BUF = 1.0
   allocate( rt_domain(did)%SMCRATIO2_BUF (IX,JX) )
@@ -247,6 +250,11 @@ CONTAINS
             rt_domain(did)%SH2ORATIO3_BUF = 1.0
   allocate( rt_domain(did)%SH2ORATIO4_BUF (IX,JX) )
             rt_domain(did)%SH2ORATIO4_BUF = 1.0
+  allocate( rt_domain(did)%SFCHEADRECV_BUF (IX,JX) )
+  ! 0.0, not a sentinel: SFCHEADRECV_BUF is regridded via CONSERVE, and 0.0
+  ! is safe to blend at partial cell overlaps (see coupling_missing_value
+  ! comment in WRFHydro_NUOPC_Fields.F90).
+            rt_domain(did)%SFCHEADRECV_BUF = 0.0
   allocate( rt_domain(did)%SICE (IX,JX,NSOIL) )
             rt_domain(did)%SICE  = 0.
   ! allocate( rt_domain(did)%dist_lsm (ixrt,jxrt,9) )

@@ -63,14 +63,25 @@ module wrfhydro_nuopc_fields
   ! logical, parameter :: EXPORT_SMC = .false.
 
   logical, parameter :: EXPORT_SH20 = .true.
+
+  ! Sentinel used across the MPAS<->WRF-Hydro coupling for "no value/ratio
+  ! available" (see mpas_fields.F90 coupling_missing_value). Distinct from
+  ! ESMF_MISSING_VALUE (9.99e20) so it survives an exact round-trip through
+  ! MPAS's single-precision smois/sh2o buffers unchanged. NOTE: never send
+  ! this through a field regridded with ESMF_REGRIDMETHOD_CONSERVE -- the
+  ! area-weighted blending at partial overlaps corrupts it into
+  ! near-but-not-exactly-sentinel values instead of screening cleanly (this
+  ! is what broke the original infxsrtratio field; see sfcheadrecv below).
+  real(ESMF_KIND_R8), parameter :: coupling_missing_value = -9999.0_ESMF_KIND_R8
   ! logical, parameter :: EXPORT_SH20 = .false.
 
   ! Initialize metadata at runtime without constructing the ESMF members.
-  type(cap_fld_type), target :: cap_fld_list(25)
+  type(cap_fld_type), target :: cap_fld_list(26)
   logical :: cap_fld_list_initialized = .false.
 
   public cap_fld_list
   public initialize_cap_fld_list
+  public coupling_missing_value
   public field_dictionary_add
   public field_create
   public field_realize
@@ -276,7 +287,25 @@ contains
          "time_step_infiltration_excess", "infxsrt", &
          "mm    ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 0.00d0)
+    ! MPAS -> hydro leg: import-only, carries MPAS's snapshot of the sfchead
+    ! value WRF-Hydro reported back this cycle (the same value hydro itself
+    ! just exported to MPAS, round-tripped). WRFHydro_NUOPC_Cap.F90
+    ! ModelAdvance divides its own imported infxsrt by this to compute the
+    ! infxsrt/sfchead ratio locally and applies it to
+    ! rt_domain%overland%control%surface_water_head_routing (mirroring
+    ! smc/sh2o ratio application), instead of letting raw infxsrt overwrite
+    ! WRF-Hydro's own high-resolution ponding pattern via a coarse blocky
+    ! regrid. Seeded/fill 0.0, not coupling_missing_value: unlike the
+    ! original infxsrtratio design (a precomputed ratio with a sentinel),
+    ! this field is an ordinary physical depth (mm) with no sentinel, so
+    ! partial-overlap CONSERVE blending at cell boundaries only ever dilutes
+    ! it proportionally rather than corrupting it -- see the infxsrtratio
+    ! history in WRFHydro_NUOPC_Cap.F90 for why that distinction matters.
     call set_field_metadata(cap_fld_list(25), &
+         "surface_water_head_received", "sfcheadrecv", &
+         "mm    ", ESMF_REGRIDMETHOD_CONSERVE, &
+         IMPORT_T, EXPORT_F, 0.00d0)
+    call set_field_metadata(cap_fld_list(26), &
          "soil_column_drainage", "soldrain", &
          "mm    ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 0.00d0)
@@ -612,11 +641,13 @@ contains
     integer                    :: s_slc, s_slc1, s_slc2, s_slc3, s_slc4
     integer                    :: s_stc, s_stc1, s_stc2, s_stc3, s_stc4
     integer                    :: s_infxsrt
+    integer                    :: s_sfcheadrecv
     integer                    :: s_soldrain
     logical                    :: c_smc
     logical                    :: c_slc
     logical                    :: c_stc
     logical                    :: c_infxsrt
+    logical                    :: c_sfcheadrecv
     logical                    :: c_soldrain
     character(*), parameter :: method = "lsm_forcings"
 
@@ -704,6 +735,15 @@ contains
       c_infxsrt = .false.
     end if
 
+    ! infiltration excess ratio denominator (see mpas_fields.F90 sfcheadrecv)
+    call ESMF_StateGet(importState,itemSearch="sfcheadrecv",itemCount=s_sfcheadrecv, rc=rc)
+    call check(rc, __LINE__, file)
+    if (s_sfcheadrecv.gt.0) then
+      c_sfcheadrecv = NUOPC_IsConnected(importState, fieldName="sfcheadrecv")
+    else
+      c_sfcheadrecv = .false.
+    end if
+
     ! soil drainage
     call ESMF_StateGet(importState,itemSearch="soldrain",itemCount=s_soldrain, rc=rc)
     call check(rc, __LINE__, file)
@@ -714,7 +754,7 @@ contains
     end if
 
     check_lsm_forcings = c_smc .and. c_slc .and. c_stc .and. &
-                         c_infxsrt .and. c_soldrain
+                         c_infxsrt .and. c_sfcheadrecv .and. c_soldrain
 
     ! print *, "WRFH NUOPC TODO: fix check_lsm_forcings"
     ! ! check_lsm_forcings = .false.
@@ -1424,6 +1464,12 @@ contains
             farray=rt_domain(did)%infxsrt, &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
+        case ('sfcheadrecv')
+          rt_domain(did)%sfcheadrecv_buf = 0.0
+          field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
+            farray=rt_domain(did)%sfcheadrecv_buf, &
+            indexflag=ESMF_INDEX_DELOCAL, rc=rc)
+          call check(rc, __LINE__, file)
         case ('soldrain')
           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
             farray=rt_domain(did)%soldrain, &
@@ -1758,6 +1804,13 @@ contains
               farrayPtr2d
           case ('infxsrt')
             rt_domain(did)%infxsrt = farrayPtr2d
+          case ('sfcheadrecv')
+            ! Store the raw denominator; the ratio computation and its
+            ! rescale/zero application (mirroring smc/sh2o's inline multiply
+            ! above) live in WRFHydro_NUOPC_Cap.F90 ModelAdvance, since it
+            ! needs nlst(did)%AGGFACTRT to broadcast this LSM-resolution
+            ! ratio onto the routing grid.
+            rt_domain(did)%sfcheadrecv_buf = farrayPtr2d
           case ('soldrain')
             rt_domain(did)%soldrain = farrayPtr2d
           !case ('sfcrunoff')
@@ -1995,6 +2048,8 @@ contains
               .eq.chkVal)
           case ('infxsrt')
             missng = any(rt_domain(did)%infxsrt.eq.chkVal)
+          case ('sfcheadrecv')
+            missng = any(rt_domain(did)%sfcheadrecv_buf.eq.chkVal)
           case ('soldrain')
             missng = any(rt_domain(did)%soldrain.eq.chkVal)
           case default
@@ -2141,6 +2196,9 @@ contains
           case ('infxsrt')
             where (rt_domain(did)%infxsrt.eq.chkVal) &
               rt_domain(did)%infxsrt = filVal
+          case ('sfcheadrecv')
+            where (rt_domain(did)%sfcheadrecv_buf.eq.chkVal) &
+              rt_domain(did)%sfcheadrecv_buf = filVal
           case ('soldrain')
             where (rt_domain(did)%soldrain.eq.chkVal) &
               rt_domain(did)%soldrain = filVal

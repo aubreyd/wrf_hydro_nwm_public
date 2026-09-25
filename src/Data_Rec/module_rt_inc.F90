@@ -259,6 +259,15 @@ module module_rt_inc
       ! Persistent backing buffers for the sh2oratio1-4 NUOPC import fields
       ! (MPAS -> hydro sh2o ratio), mirroring SMCRATIO1_BUF above.
       REAL,    allocatable, DIMENSION(:,:)   :: SH2ORATIO1_BUF,SH2ORATIO2_BUF,SH2ORATIO3_BUF,SH2ORATIO4_BUF
+      ! Persistent backing buffer for the sfcheadrecv NUOPC import field
+      ! (MPAS -> hydro: MPAS's round-tripped snapshot of the sfchead value
+      ! WRF-Hydro reported back this cycle), LSM resolution (IX,JX). Used in
+      ! WRFHydro_NUOPC_Cap.F90 ModelAdvance as the denominator to compute
+      ! infxsrt/sfcheadrecv locally. Seeded/held at 0.0, never a sentinel --
+      ! see WRFHydro_NUOPC_Fields.F90's coupling_missing_value comment for
+      ! why an out-of-band sentinel must not be sent through this field's
+      ! CONSERVE regrid.
+      REAL,    allocatable, DIMENSION(:,:)   :: SFCHEADRECV_BUF
       INTEGER, allocatable, DIMENSION(:,:)   :: VEGTYP
       REAL, allocatable, DIMENSION(:,:)      :: OV_ROUGH2d
       !REAL,    allocatable, DIMENSION(:)   :: SLDPTH

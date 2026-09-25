@@ -252,10 +252,14 @@ module WRFHydro_NUOPC
   ! TESTING
   use module_rt_data, only: &
     rt_domain
+  use config_base, only: nlst
 
   use WRFHYDRO_NUOPC_Flags
   use WRFHydro_ESMF_Extensions
   use wrfhydro_nuopc_utils, only: check, printa
+#ifdef MPP_LAND
+  use module_mpp_land, only: left_id, down_id
+#endif
 
 
   implicit none
@@ -1651,7 +1655,41 @@ subroutine CheckImport(gcomp, rc)
 
     type(ESMF_Grid)            :: wrfhydro_grid_l
 
+    ! infxsrt rescale using sfcheadrecv + surface_water_head_routing (see
+    ! below). infxsrt and sfcheadrecv_buf both round-trip through MPAS's
+    ! real, coarse, unstructured mesh -- the only grid MPAS has -- so on
+    ! WRF-Hydro's fine/dummy grid (AGGFACTRT=1: dummy grid IS the routing
+    ! grid) they each come out uniform within a given real-mesh-cell
+    ! footprint: infxsrt is this cycle's Noah-MP total for that footprint,
+    ! sfcheadrecv_buf is MPAS's echo of the footprint mean of WRF-Hydro's own
+    ! surface_water_head_routing from last cycle (the value WRF-Hydro
+    ! exported as sfchead, aggregated onto the real mesh, then broadcast
+    ! back unchanged). The actual fine-grid heterogeneity lives only in
+    ! surface_water_head_routing itself, which still holds its
+    ! end-of-last-cycle value here (this cycle's disaggregateDomain/OV_RTNG
+    ! haven't run yet). Applying the correction to infxsrt rather than
+    ! surface_water_head_routing is what makes it stick: infxsrt persists
+    ! unchanged across every internal WRF-Hydro timestep until the next
+    ! NUOPC exchange, whereas surface_water_head_routing gets unconditionally
+    ! rebuilt from infiltration_excess (itself derived from infxsrt) on every
+    ! single call to OverlandRouting/OV_RTNG -- see the flat
+    ! "surface_water_head_routing = infiltration_excess" overwrites in
+    ! Noah_distr_routing_overland.F90.
+    integer                    :: infxs_i, infxs_j
+    integer                    :: infxs_ixxrt, infxs_jyyrt
+    real(ESMF_KIND_R8)         :: infxs_share, infxs_carried, infxs_fresh
+    real(ESMF_KIND_R8)         :: infxs_in_mean
+    logical                    :: infxs_redist
+    character(len=8)           :: infxs_env
+    integer                    :: infxs_envlen, infxs_envstat
+    ! sfcheadrecv_buf is a ponding depth in mm; below this, treat WRF-Hydro
+    ! as having reported "dry" and fall back to raw infxsrt passthrough
+    ! rather than dividing by a near-zero denominator. Same value/reasoning
+    ! as mpas_fields.F90's retired sfchead_ratio_eps.
+    real(ESMF_KIND_R8), parameter :: sfchead_ratio_eps = 1.0d-2
+
     rc = ESMF_SUCCESS
+    infxs_in_mean = 0.0_ESMF_KIND_R8
 
     if (cap_debug) then
        call printa("entering advance")
@@ -1839,6 +1877,105 @@ subroutine CheckImport(gcomp, rc)
          minval(rt_domain(is%wrap%did)%sh2ox(:,:,1)), &
          maxval(rt_domain(is%wrap%did)%sh2ox(:,:,1)), &
          sum(rt_domain(is%wrap%did)%sh2ox(:,:,1))/size(rt_domain(is%wrap%did)%sh2ox(:,:,1))
+
+       ! sfcheadrecv_buf carries MPAS's round-tripped echo of the sfchead
+       ! value WRF-Hydro reported back this cycle -- an ordinary depth (mm),
+       ! seeded/blended at 0.0, never a sentinel (see field declaration in
+       ! WRFHydro_NUOPC_Fields.F90 for why that distinction matters). Where
+       ! it exceeds sfchead_ratio_eps, redistribute this cycle's
+       ! (footprint-uniform) infxsrt according to WRF-Hydro's own known
+       ! fine-grid ponding pattern from last cycle:
+       !   relative_share = surface_water_head_routing / sfcheadrecv_buf
+       !   infxsrt_new    = infxsrt * relative_share
+       ! sfcheadrecv_buf approximates the footprint mean of
+       ! surface_water_head_routing (that is literally what the export/
+       ! aggregate regrid computed), so the footprint average of infxsrt_new
+       ! comes back out to infxsrt exactly -- mass-conserving -- while
+       ! putting more of the new water where WRF-Hydro's own routing had it
+       ! pooling last cycle and less where it didn't. infxsrt and
+       ! sfcheadrecv_buf live on the LSM/dummy grid (IX,JX), which under
+       ! AGGFACTRT=1 is index-for-index the same grid as the routing grid
+       ! (IXRT,JXRT) surface_water_head_routing lives on -- a direct
+       ! one-to-one index map (with the same MPP_LAND offset
+       ! disaggregateDomain uses), not a block broadcast. Applying the
+       ! correction to infxsrt rather than surface_water_head_routing is
+       ! what makes it stick: infxsrt persists unchanged across every
+       ! internal WRF-Hydro timestep until the next NUOPC exchange, whereas
+       ! surface_water_head_routing gets unconditionally rebuilt from
+       ! infiltration_excess (itself derived from infxsrt) on every single
+       ! call to OverlandRouting/OV_RTNG -- see the flat
+       ! "surface_water_head_routing = infiltration_excess" overwrites in
+       ! Noah_distr_routing_overland.F90. Where sfcheadrecv_buf is at/near
+       ! zero (this footprint was dry entering this cycle, nothing to
+       ! redistribute against), leave infxsrt untouched: it flows through
+       ! disaggregateDomain as new inflow, exactly as it always has.
+       print *, "ADCHECK_Hydro: sfcheadrecv_buf min/max/mean=", &
+         minval(rt_domain(is%wrap%did)%sfcheadrecv_buf), &
+         maxval(rt_domain(is%wrap%did)%sfcheadrecv_buf), &
+         sum(rt_domain(is%wrap%did)%sfcheadrecv_buf)/size(rt_domain(is%wrap%did)%sfcheadrecv_buf)
+       print *, "ADCHECK_Hydro: sfcheadrecv_buf ratio-applied/fallback counts=", &
+         count(rt_domain(is%wrap%did)%sfcheadrecv_buf > sfchead_ratio_eps), &
+         count(rt_domain(is%wrap%did)%sfcheadrecv_buf <= sfchead_ratio_eps)
+       print *, "ADCHECK_Hydro: infxsrt_pre min/max/mean=", &
+         minval(rt_domain(is%wrap%did)%infxsrt), &
+         maxval(rt_domain(is%wrap%did)%infxsrt), &
+         sum(rt_domain(is%wrap%did)%infxsrt)/size(rt_domain(is%wrap%did)%infxsrt)
+
+       ! Set INFXS_REDIST=0 in the environment to skip the redistribution
+       ! entirely (raw infxsrt passthrough) for an A/B comparison.
+       infxs_redist = .true.
+       call get_environment_variable("INFXS_REDIST", infxs_env, &
+            length=infxs_envlen, status=infxs_envstat)
+       if (infxs_envstat == 0 .and. infxs_envlen > 0) then
+          if (infxs_env(1:1) == "0") infxs_redist = .false.
+       end if
+
+       ! infxsrt (from Noah-MP) mixes two things: ponding WRF-Hydro returned
+       ! last cycle that Noah-MP did not infiltrate ("carried"), and water
+       ! newly generated this cycle from rain/melt ("fresh"). Only the
+       ! carried part should follow WRF-Hydro's ponding pattern; a
+       ! multiplicative share cannot create water where a cell had none, and
+       ! multiplies new rain by the share of whichever cell it lands on.
+       ! Noah-MP cannot return more of last cycle's ponding than it was
+       ! given, so split:
+       !   carried = min(infxsrt, sfcheadrecv)   (0 where sfcheadrecv <= eps)
+       !   fresh   = infxsrt - carried           (added uniformly, unscaled)
+       !   infxsrt_new = carried * (surface_water_head_routing/sfcheadrecv)
+       !                 + fresh
+       ! The footprint mean of the share is 1, so the footprint mean of
+       ! infxsrt_new is still infxsrt.
+       if (infxs_redist) then
+       do infxs_j = 1, rt_domain(is%wrap%did)%jx
+          do infxs_i = 1, rt_domain(is%wrap%did)%ix
+             if (rt_domain(is%wrap%did)%sfcheadrecv_buf(infxs_i,infxs_j) &
+                  > sfchead_ratio_eps) then
+                infxs_ixxrt = infxs_i*nlst(is%wrap%did)%AGGFACTRT
+                infxs_jyyrt = infxs_j*nlst(is%wrap%did)%AGGFACTRT
+#ifdef MPP_LAND
+                if (left_id.ge.0) infxs_ixxrt = infxs_ixxrt + 1
+                if (down_id.ge.0) infxs_jyyrt = infxs_jyyrt + 1
+#endif
+                infxs_share = &
+                     rt_domain(is%wrap%did)%overland%control%surface_water_head_routing( &
+                       infxs_ixxrt,infxs_jyyrt) / &
+                     rt_domain(is%wrap%did)%sfcheadrecv_buf(infxs_i,infxs_j)
+                infxs_carried = min( &
+                     rt_domain(is%wrap%did)%infxsrt(infxs_i,infxs_j), &
+                     rt_domain(is%wrap%did)%sfcheadrecv_buf(infxs_i,infxs_j))
+                infxs_fresh = &
+                     rt_domain(is%wrap%did)%infxsrt(infxs_i,infxs_j) - infxs_carried
+                rt_domain(is%wrap%did)%infxsrt(infxs_i,infxs_j) = &
+                     infxs_carried * infxs_share + infxs_fresh
+             end if
+          end do
+       end do
+       end if
+       print *, "ADCHECK_Hydro: infxsrt_post min/max/mean=", &
+         minval(rt_domain(is%wrap%did)%infxsrt), &
+         maxval(rt_domain(is%wrap%did)%infxsrt), &
+         sum(rt_domain(is%wrap%did)%infxsrt)/size(rt_domain(is%wrap%did)%infxsrt)
+       infxs_in_mean = &
+         sum(rt_domain(is%wrap%did)%infxsrt)/size(rt_domain(is%wrap%did)%infxsrt)
     end if
 
     ! it is zero here, good!
@@ -1860,6 +1997,23 @@ subroutine CheckImport(gcomp, rc)
       is%wrap%stepTimer(1) = &
            is%wrap%stepTimer(1) - timestep
     end do
+    ! Per-cycle hydro-side water budget (domain-mean mm): water entering
+    ! routing (infxsrt after redistribution) vs. water leaving as ponding
+    ! returned to Noah-MP (surface_water_head_lsm) and as channel inflow this
+    ! step. residual = in - head_out - chan_out should be ~0 (plus small
+    ! subsurface/lake terms); a persistent positive residual means water is
+    ! being lost, negative means it is being created inside WRF-Hydro.
+    print *, "ADCHECK_Hydro: budget in/head_out/chan_out/residual=", &
+      infxs_in_mean, &
+      sum(rt_domain(is%wrap%did)%overland%control%surface_water_head_lsm) / &
+        size(rt_domain(is%wrap%did)%overland%control%surface_water_head_lsm), &
+      sum(rt_domain(is%wrap%did)%QSTRMVOLRT_TS) / &
+        size(rt_domain(is%wrap%did)%QSTRMVOLRT_TS), &
+      infxs_in_mean - &
+      sum(rt_domain(is%wrap%did)%overland%control%surface_water_head_lsm) / &
+        size(rt_domain(is%wrap%did)%overland%control%surface_water_head_lsm) - &
+      sum(rt_domain(is%wrap%did)%QSTRMVOLRT_TS) / &
+        size(rt_domain(is%wrap%did)%QSTRMVOLRT_TS)
       ! it is non-zero here, big
       ! print *, "sfchead=",&
       !    rt_domain(1)%overland%control%surface_water_head_lsm(25:50,25:50)
