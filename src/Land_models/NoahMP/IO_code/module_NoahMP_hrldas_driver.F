@@ -1279,16 +1279,20 @@ module module_NoahMP_hrldas_driver
 
 #endif
 
+#ifdef SPATIAL_SOIL
 !------------------------------------------------------------------------
-! Impervious fraction for IMPERV_OPTION 1 and 2, from the geogrid IMPERV
-! field (percent) in the setup file
+! Impervious fraction for IMPERV_OPTION 1 and 2: "imperv" (fraction) from
+! the soil properties file if present, otherwise the geogrid IMPERV field
+! (percent) from the setup file. Without SPATIAL_SOIL the bridge uses the
+! legacy IMPERV_URBAN table value on urban cells.
 !------------------------------------------------------------------------
 
     IMPERV_2D = 0.0
     if (noah_lsm%imperv_option > 0 .and. noah_lsm%imperv_option < 9) then
-        CALL READ_IMPERV(noah_lsm%HRLDAS_SETUP_FILE, XSTART, XEND, YSTART, YEND, &
-                         IMPERV_2D)
+        CALL READ_IMPERV(noah_lsm%SPATIAL_FILENAME, noah_lsm%HRLDAS_SETUP_FILE, &
+                         XSTART, XEND, YSTART, YEND, IMPERV_2D)
     end if
+#endif
 
 #ifdef WRF_HYDRO
 !------------------------------------------------------------------------

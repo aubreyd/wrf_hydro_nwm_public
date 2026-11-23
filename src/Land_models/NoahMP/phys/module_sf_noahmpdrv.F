@@ -1657,12 +1657,22 @@ CONTAINS
          noahmp_col%config%domain%GridIndexI = I
          noahmp_col%config%domain%GridIndexJ = J
 
-         ! Impervious surface option and per-cell fraction (IMPERV_2D is zero
-         ! unless IMPERV_OPTION is 1 or 2); set directly, not via NoahmpIO_sub
+         ! Impervious surface option and per-cell fraction, set directly, not
+         ! via NoahmpIO_sub (the fraction is only used by IMPERV_OPTION 1 and 2).
+         ! With SPATIAL_SOIL it is IMPERV_2D (zero unless IMPERV_OPTION is 1-8);
+         ! otherwise the legacy IMPERV_URBAN (MPTABLE.TBL) on urban cells and 0
+         ! elsewhere, from TRANSFER_MP_PARAMETERS.
          noahmp_col%config%nmlist%OptImpervious = IOPT_IMPERV
+#ifdef SPATIAL_SOIL
          noahmp_col%water%param%ImpervFracSfc   = IMPERV_2D(I,J)
+#else
+         noahmp_col%water%param%ImpervFracSfc   = parameters%IMPERV
+#endif
 
+#ifdef SPATIAL_SOIL
          ! Forward spatial DOMAIN/soilproperties values into submodule param fields.
+         ! Without SPATIAL_SOIL, the table values set by the *VarInTransfer
+         ! routines stay.
          ! The submodule's *VarInTransfer routines populate these from SOILPARM/GENPARM
          ! table lookups by default; we override here with the per-cell spatial values
          ! the bridge already loads, matching the legacy SPATIAL_SOIL behavior.
@@ -1695,7 +1705,6 @@ CONTAINS
          noahmp_col%water%param%SoilMatPotentialSat     = PSISAT_3D(I,1:NSOIL,J)
          noahmp_col%energy%param%SoilQuartzFrac         = QUARTZ_3D(I,1:NSOIL,J)
 
-#ifdef SPATIAL_SOIL
          ! Tile drainage parameters from the soil properties file (the seven
          ! HRLDAS reads with SOIL_DATA_OPTION = 4). Without SPATIAL_SOIL,
          ! WaterVarInTransfer's noahmp_tiledrain_parameters soil-type values stay.
@@ -1790,7 +1799,11 @@ CONTAINS
          ! formula; restore it here from the per-cell SPATIAL_SOIL field
          ! SCAMAX_2D so that legacy FSNO = SCAMAX * tanh(...) is reproduced.
          ! Consumed by SnowCoverGroundNiu07Mod under the same flag.
+#ifdef SPATIAL_SOIL
          noahmp_col%water%param%SnowCoverFracMax = SCAMAX_2D(I,J)
+#else
+         noahmp_col%water%param%SnowCoverFracMax = parameters%scamax   ! SCAMAX (MPTABLE.TBL)
+#endif
          !
          ! (4) Snow emissivity: legacy NoahMP hard-coded snow emissivity to 1.0
          ! inline in the EMG = EG*(1-FSNO) + 1.0*FSNO blending; the He-et-al

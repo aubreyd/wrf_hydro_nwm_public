@@ -854,13 +854,15 @@ contains
 
 !---------------------------------------------------------------------------------------------------------
 
-  subroutine read_imperv(wrfinput_flnm, xstart, xend, ystart, yend, imperv_2d)
+  subroutine read_imperv(spatial_filename, wrfinput_flnm, xstart, xend, ystart, yend, imperv_2d)
 
-    ! Impervious fraction (0-1) from the geogrid IMPERV field (percent impervious)
-    ! carried in the setup (wrfinput) file.
+    ! Impervious fraction (0-1) for IMPERV_OPTION 1 and 2: the "imperv" field
+    ! (fraction) in the soil properties file if it is there, as in earlier
+    ! WRF-Hydro versions; otherwise the geogrid IMPERV field (percent
+    ! impervious) in the setup (wrfinput) file. Fatal if neither is found.
 
     implicit none
-    character(len=*),          intent(in)  :: wrfinput_flnm
+    character(len=*),          intent(in)  :: spatial_filename, wrfinput_flnm
     integer,                   intent(in)  :: xstart, xend, ystart, yend
     real,    dimension(xstart:xend,ystart:yend), intent(out) :: imperv_2d
 
@@ -869,6 +871,32 @@ contains
     integer :: ncid
 !------------------------------------------------------------------------------------------------------
 
+    imperv_2d = 0.0
+
+    ! 1) "imperv" (fraction) in the soil properties file
+#ifdef _PARALLEL_
+    ierr = nf90_open_par(spatial_filename, NF90_NOWRITE, HYDRO_COMM_WORLD, MPI_INFO_NULL, ncid)
+#else
+    ierr = nf90_open(spatial_filename, NF90_NOWRITE, ncid)
+#endif
+    if (ierr /= 0) then
+       write(*,'("FATAL ERROR: In read_imperv():  Problem opening soil properties file: ''", A, "''")') trim(spatial_filename)
+       stop
+    endif
+    call get_2d_netcdf("imperv", ncid, imperv_2d, units, xstart, xend, ystart, yend, NOT_FATAL, ierr)
+    if (nf90_close(ncid) /= 0) stop "FATAL ERROR: In module_hrldas_netcdf_io.F read_imperv() -  NF90_CLOSE"
+
+    if (ierr == 0) then
+       ! missing or out-of-range values are treated as pervious
+       where ( (imperv_2d < 0.0) .or. (imperv_2d > 1.0) ) imperv_2d = 0.0
+#ifdef MPP_LAND
+       if (my_id == IO_id) &
+#endif
+       write(*,'("Impervious fraction from imperv in ", A)') trim(spatial_filename)
+       return
+    endif
+
+    ! 2) geogrid IMPERV (percent) in the setup file
 #ifdef _PARALLEL_
     ierr = nf90_open_par(wrfinput_flnm, NF90_NOWRITE, HYDRO_COMM_WORLD, MPI_INFO_NULL, ncid)
 #else
@@ -878,16 +906,20 @@ contains
        write(*,'("FATAL ERROR: In read_imperv():  Problem opening wrfinput file: ''", A, "''")') trim(wrfinput_flnm)
        stop
     endif
+    call get_2d_netcdf("IMPERV", ncid, imperv_2d, units, xstart, xend, ystart, yend, NOT_FATAL, ierr)
+    if (nf90_close(ncid) /= 0) stop "FATAL ERROR: In module_hrldas_netcdf_io.F read_imperv() -  NF90_CLOSE"
 
-    call get_2d_netcdf("IMPERV", ncid, imperv_2d, units, xstart, xend, ystart, yend, FATAL, ierr)
+    if (ierr /= 0) &
+       call HYDRO_stop("read_imperv: IMPERV_OPTION 1 or 2 requires the impervious fraction, as imperv (0-1) in " // &
+                       trim(spatial_filename) // " or IMPERV (percent) in " // trim(wrfinput_flnm))
 
     ! percent -> fraction; missing or out-of-range values are treated as pervious
     where ( (imperv_2d < 0.0) .or. (imperv_2d > 100.0) ) imperv_2d = 0.0
     imperv_2d = imperv_2d * 0.01
-
-    ! Close the NetCDF file
-    ierr = nf90_close(ncid)
-    if (ierr /= 0) stop "FATAL ERROR: In module_hrldas_netcdf_io.F read_imperv() -  NF90_CLOSE"
+#ifdef MPP_LAND
+    if (my_id == IO_id) &
+#endif
+    write(*,'("Impervious fraction from IMPERV (percent) in ", A)') trim(wrfinput_flnm)
 
   end subroutine read_imperv
 
