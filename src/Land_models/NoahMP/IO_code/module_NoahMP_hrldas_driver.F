@@ -163,6 +163,14 @@ module module_NoahMP_hrldas_driver
   REAL, ALLOCATABLE, DIMENSION(:,:)       ::  tau0_2D         ! tau0 from Yang97 eqn. 10a
   REAL, ALLOCATABLE, DIMENSION(:,:)       ::  rsurfsnow_2D    ! surface resistence for snow [s/m]
   REAL, ALLOCATABLE, DIMENSION(:,:)       ::  scamax_2D       ! maximum fractional snow covered area (0.0-1.0)
+  ! tile drainage parameters (read only when TILE_DRAINAGE_OPTION > 0)
+  REAL, ALLOCATABLE, DIMENSION(:,:)       ::  klat_fac_2D     ! lateral hydraulic conductivity multiplier [-]
+  REAL, ALLOCATABLE, DIMENSION(:,:)       ::  tdsmc_fac_2D    ! field capacity multiplier for drainage [-]
+  REAL, ALLOCATABLE, DIMENSION(:,:)       ::  td_dc_2D        ! drainage coefficient, simple [mm/d]
+  REAL, ALLOCATABLE, DIMENSION(:,:)       ::  td_dcoef_2D     ! drainage coefficient, Hooghoudt [mm/d]
+  REAL, ALLOCATABLE, DIMENSION(:,:)       ::  td_ddrain_2D    ! drain depth [m]
+  REAL, ALLOCATABLE, DIMENSION(:,:)       ::  td_radi_2D      ! drain tube radius [m]
+  REAL, ALLOCATABLE, DIMENSION(:,:)       ::  td_spac_2D      ! drain tube spacing [m]
 #endif
 
 ! INOUT (with generic LSM equivalent) (as defined in WRF)
@@ -792,6 +800,15 @@ module module_NoahMP_hrldas_driver
   ALLOCATE ( tau0_2D    (XSTART:XEND,YSTART:YEND) )            ! tau0 from Yang97 eqn. 10a
   ALLOCATE ( rsurfsnow_2D (XSTART:XEND,YSTART:YEND) )          ! surface resistence for snow [s/m]
   ALLOCATE ( scamax_2D  (XSTART:XEND,YSTART:YEND) )            ! maximum fractional snow covered area (0.0-1.0)
+  ALLOCATE ( klat_fac_2D  (XSTART:XEND,YSTART:YEND) )          ! tile drainage parameters
+  ALLOCATE ( tdsmc_fac_2D (XSTART:XEND,YSTART:YEND) )
+  ALLOCATE ( td_dc_2D     (XSTART:XEND,YSTART:YEND) )
+  ALLOCATE ( td_dcoef_2D  (XSTART:XEND,YSTART:YEND) )
+  ALLOCATE ( td_ddrain_2D (XSTART:XEND,YSTART:YEND) )
+  ALLOCATE ( td_radi_2D   (XSTART:XEND,YSTART:YEND) )
+  ALLOCATE ( td_spac_2D   (XSTART:XEND,YSTART:YEND) )
+  klat_fac_2D = 0.0; tdsmc_fac_2D = 0.0; td_dc_2D = 0.0; td_dcoef_2D = 0.0
+  td_ddrain_2D = 0.0; td_radi_2D = 0.0; td_spac_2D = 0.0
 #endif
 
 ! INOUT (with generic LSM equivalent) (as defined in WRF)
@@ -1250,6 +1267,14 @@ module module_NoahMP_hrldas_driver
     if (noah_lsm%runoff_option == 7) then
         CALL READ_XAJ_RUNOFF(noah_lsm%SPATIAL_FILENAME,XSTART, XEND, YSTART, YEND, &
                              AXAJ_2D,BXAJ_2D,XXAJ_2D)
+    end if
+
+    ! Tile drainage parameters: all seven required in the soil properties file
+    ! (without SPATIAL_SOIL, the NoahmpTable.TBL soil-type values are used)
+    if (noah_lsm%tile_drainage_option > 0) then
+        CALL READ_TILE_DRAIN_PARAMS(noah_lsm%SPATIAL_FILENAME, XSTART, XEND, YSTART, YEND, &
+                                    KLAT_FAC_2D, TDSMC_FAC_2D, TD_DC_2D, TD_DCOEF_2D,     &
+                                    TD_DDRAIN_2D, TD_RADI_2D, TD_SPAC_2D)
     end if
 
 #endif
@@ -1996,6 +2021,8 @@ end subroutine land_driver_ini
                  AXAJ_2D,BXAJ_2D,XXAJ_2D,                                     &
                  IMPERV_2D,                                                   &
                  SSI_2D,SNOWRETFAC_2D,TAU0_2D,RSURFSNOW_2D,SCAMAX_2D,         &
+                 KLAT_FAC_2D,TDSMC_FAC_2D,TD_DC_2D,TD_DCOEF_2D,               &
+                 TD_DDRAIN_2D,TD_RADI_2D,TD_SPAC_2D,                          &
 #endif
 #ifdef WRF_HYDRO
                  sfcheadrt,INFXSRT,soldrain,                          &    !O

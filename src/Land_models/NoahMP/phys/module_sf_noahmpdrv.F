@@ -102,6 +102,8 @@ CONTAINS
                  AXAJ_2D,BXAJ_2D,XXAJ_2D,                                     &
                  IMPERV_2D,                                                   &
                  SSI_2D,SNOWRETFAC_2D,TAU0_2D,RSURFSNOW_2D,SCAMAX_2D,         &
+                 KLAT_FAC_2D,TDSMC_FAC_2D,TD_DC_2D,TD_DCOEF_2D,               &
+                 TD_DDRAIN_2D,TD_RADI_2D,TD_SPAC_2D,                          &
 #endif
 #ifdef WRF_HYDRO
                sfcheadrt,INFXSRT,soldrain,                                  &
@@ -233,6 +235,14 @@ CONTAINS
     REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN)          ::  TAU0_2D        ! tau0 from Yang97 eqn. 10a
     REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN)          ::  RSURFSNOW_2D   ! surface resistence for snow [s/m]
     REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN)          ::  SCAMAX_2D      ! max fractional snow covered area (0.0-1.0)
+    ! tile drainage parameters (used only when TILE_DRAINAGE_OPTION > 0)
+    REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN)          ::  KLAT_FAC_2D    ! lateral hydraulic conductivity multiplier [-]
+    REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN)          ::  TDSMC_FAC_2D   ! field capacity multiplier for drainage [-]
+    REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN)          ::  TD_DC_2D       ! drainage coefficient, simple [mm/d]
+    REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN)          ::  TD_DCOEF_2D    ! drainage coefficient, Hooghoudt [mm/d]
+    REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN)          ::  TD_DDRAIN_2D   ! drain depth [m]
+    REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN)          ::  TD_RADI_2D     ! drain tube radius [m]
+    REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN)          ::  TD_SPAC_2D     ! drain tube spacing [m]
 #endif
 
 ! INOUT (with generic LSM equivalent)
@@ -833,7 +843,8 @@ CONTAINS
     ! = 3 (SoilWaterMain) and otherwise silently drains nothing. The drained
     ! water goes to the channels through the routing (TDRAINRT = 1, checked in
     ! land_driver_ini). Parameters are the soil-type values from
-    ! noahmp_tiledrain_parameters in NoahmpTable.TBL.
+    ! noahmp_tiledrain_parameters in NoahmpTable.TBL, or with SPATIAL_SOIL
+    ! the seven gridded fields from the soil properties file.
     if (NoahmpIO_sub%IOPT_TDRN < 0 .or. NoahmpIO_sub%IOPT_TDRN > 2) &
        call wrf_error_fatal('TILE_DRAINAGE_OPTION must be 0, 1 (simple) or 2 (Hooghoudt)')
     if (NoahmpIO_sub%IOPT_TDRN > 0 .and. NoahmpIO_sub%IOPT_RUNSRF /= 3) &
@@ -1683,6 +1694,21 @@ CONTAINS
          noahmp_col%water%param%SoilWatDiffusivitySat   = DWSAT_3D (I,1:NSOIL,J)
          noahmp_col%water%param%SoilMatPotentialSat     = PSISAT_3D(I,1:NSOIL,J)
          noahmp_col%energy%param%SoilQuartzFrac         = QUARTZ_3D(I,1:NSOIL,J)
+
+#ifdef SPATIAL_SOIL
+         ! Tile drainage parameters from the soil properties file (the seven
+         ! HRLDAS reads with SOIL_DATA_OPTION = 4). Without SPATIAL_SOIL,
+         ! WaterVarInTransfer's noahmp_tiledrain_parameters soil-type values stay.
+         if (NoahmpIO_sub%IOPT_TDRN > 0) then
+            noahmp_col%water%param%LateralWatCondFac = KLAT_FAC_2D (I,J)
+            noahmp_col%water%param%DrainFacSoilWat   = TDSMC_FAC_2D(I,J)
+            noahmp_col%water%param%TileDrainCoeffSp  = TD_DC_2D    (I,J)
+            noahmp_col%water%param%TileDrainCoeff    = TD_DCOEF_2D (I,J)
+            noahmp_col%water%param%TileDrainDepth    = TD_DDRAIN_2D(I,J)
+            noahmp_col%water%param%DrainTubeRadius   = TD_RADI_2D  (I,J)
+            noahmp_col%water%param%DrainTubeDist     = TD_SPAC_2D  (I,J)
+         endif
+#endif
 
          ! Recompute SoilInfilMaxCoeff (=KDT in legacy) using the spatial DKSAT(1),
          ! REFKDT, REFDK we just set. WaterVarInTransfer computes this at line

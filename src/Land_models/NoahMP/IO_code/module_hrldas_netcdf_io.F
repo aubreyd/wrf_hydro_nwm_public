@@ -931,6 +931,68 @@ contains
 
 !---------------------------------------------------------------------------------------------------------
 
+  subroutine read_tile_drain_params(spatial_filename, xstart, xend, ystart, yend, &
+                                    klat_fac, tdsmc_fac, td_dc, td_dcoef, td_ddrain, td_radi, td_spac)
+
+    ! Spatially distributed tile drainage parameters (the same seven fields
+    ! HRLDAS reads with SOIL_DATA_OPTION = 4) from the soil properties file.
+    ! Called with SPATIAL_SOIL when tile drainage is on; all seven fields are
+    ! required, as for the other spatial soil fields.
+
+    implicit none
+    character(len=*),          intent(in)  :: spatial_filename
+    integer,                   intent(in)  :: xstart, xend, ystart, yend
+    real, dimension(xstart:xend,ystart:yend), intent(out) :: klat_fac, tdsmc_fac, td_dc, td_dcoef, &
+                                                             td_ddrain, td_radi, td_spac
+
+    integer, parameter :: nfld = 7
+    character(len=9), parameter :: names(nfld) = [ character(len=9) :: &
+         'KLAT_FAC', 'TDSMC_FAC', 'TD_DC', 'TD_DCOEF', 'TD_DDRAIN', 'TD_RADI', 'TD_SPAC' ]
+    real, dimension(xstart:xend,ystart:yend) :: tmp
+    character(len=256) :: units
+    character(len=128) :: missing
+    integer :: ierr, ncid, n
+!------------------------------------------------------------------------------------------------------
+
+#ifdef _PARALLEL_
+    ierr = nf90_open_par(spatial_filename, NF90_NOWRITE, HYDRO_COMM_WORLD, MPI_INFO_NULL, ncid)
+#else
+    ierr = nf90_open(spatial_filename, NF90_NOWRITE, ncid)
+#endif
+    if (ierr /= 0) then
+       write(*,'("FATAL ERROR: In read_tile_drain_params():  Problem opening SPATIAL_FILENAME file: ''", A, "''")') &
+            trim(spatial_filename)
+       stop
+    endif
+
+    ! Read non-fatally so that all missing fields are reported together
+    missing = ""
+    do n = 1, nfld
+       tmp = 0.0
+       call get_2d_netcdf(trim(names(n)), ncid, tmp, units, xstart, xend, ystart, yend, NOT_FATAL, ierr)
+       if (ierr /= 0) missing = trim(missing)//" "//trim(names(n))
+       select case (n)
+       case (1); klat_fac  = tmp
+       case (2); tdsmc_fac = tmp
+       case (3); td_dc     = tmp
+       case (4); td_dcoef  = tmp
+       case (5); td_ddrain = tmp
+       case (6); td_radi   = tmp
+       case (7); td_spac   = tmp
+       end select
+    enddo
+
+    ierr = nf90_close(ncid)
+    if (ierr /= 0) stop "FATAL ERROR: In module_hrldas_netcdf_io.F read_tile_drain_params() -  NF90_CLOSE"
+
+    if (len_trim(missing) > 0) &
+       call HYDRO_stop("read_tile_drain_params: TILE_DRAINAGE_OPTION > 0 with SPATIAL_SOIL requires " // &
+                       "these tile drainage parameters in " // trim(spatial_filename) // ":" // trim(missing))
+
+  end subroutine read_tile_drain_params
+
+!---------------------------------------------------------------------------------------------------------
+
   subroutine read_3d_soil(spatial_filename,xstart, xend,ystart, yend,           &
                           nsoil,bexp_3d,smcdry_3d,smcwlt_3d,smcref_3d,smcmax_3d,  &
 		          dksat_3d,dwsat_3d,psisat_3d,quartz_3d,refdk_2d,refkdt_2d,slope_2d,&

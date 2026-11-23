@@ -46,7 +46,9 @@ PEDOTRANSFER_OPTION               = 1  ! only used with SOIL_DATA_OPTION = 3, so
 ! Tile drainage (0: off; 1: simple; 2: Hooghoudt). Requires SURFACE_RUNOFF_OPTION = 3,
 ! TDRAINRT = 1 and UDMP_OPT = 1 in hydro.namelist (2 also requires SUBRTSWCRT = 1),
 ! and a TDINPUT_FLNM file with the tile-drained fraction (TD_FRACTION, 0-1).
-! Parameters are by soil type, from noahmp_tiledrain_parameters in NoahmpTable.TBL.
+! Parameters: built with SPATIAL_SOIL=1, the 2D fields KLAT_FAC, TDSMC_FAC, TD_DC, TD_DCOEF,
+! TD_DDRAIN, TD_RADI and TD_SPAC are all required in SPATIAL_FILENAME; otherwise the soil-type
+! values from noahmp_tiledrain_parameters in NoahmpTable.TBL are used.
 TILE_DRAINAGE_OPTION              = 0
 ! TDINPUT_FLNM = "./DOMAIN/tile_drainage.nc"
 
