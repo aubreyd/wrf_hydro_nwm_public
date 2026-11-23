@@ -49,6 +49,11 @@ module module_NoahMP_hrldas_driver
    REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  SOILSAT ! column integrated soil saturation [fraction]
    REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  SOILICE ! fraction of soil moisture that is ice [fraction]
    REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  SNOWT_AVG ! snowpack average temperature (by layer mass) [K] ** DIAGNOSTIC VARIABLE
+ ! Tile drainage (TILE_DRAINAGE_OPTION > 0; routed to channels with TDRAINRT = 1)
+   REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  TD_FRACTION ! tile-drained fraction of the cell [-] (from TDINPUT_FLNM)
+   REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  QTDRAIN     ! accumulated tile drainage [mm]
+   REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  qtiledrain  ! tile drainage per LSM step [mm], to the routing
+   REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  ZWATBLE2D   ! routing water table depth [m] (Hooghoudt, option 2)
    integer, parameter                                      ::  max_ioc_num_vars = 200
    integer, parameter                                      ::  ioc_var_len = 20
    character(len=ioc_var_len), DIMENSION(max_ioc_num_vars) ::  IOCVARS
@@ -424,6 +429,7 @@ module module_NoahMP_hrldas_driver
 
   subroutine land_driver_ini(NTIME_out, state, wrfits,wrfite,wrfjts,wrfjte)
      use module_HYDRO_drv, only: HYDRO_ini
+     use module_hydro_stop, only: HYDRO_stop
      use config_base, only: nlst
      use module_rt_data, only: rt_domain
      use module_hrldas_HYDRO, only: open_print_mpp
@@ -965,11 +971,22 @@ module module_NoahMP_hrldas_driver
    ALLOCATE ( SOILICE  (XSTART:XEND,YSTART:YEND) )  ! fraction of soil moisture that is ice [fraction]
    ALLOCATE ( SNOWT_AVG  (XSTART:XEND,YSTART:YEND) )  ! snowpack average temperature (by layer mass) [K]
 
+   ALLOCATE ( TD_FRACTION (XSTART:XEND,YSTART:YEND) )  ! tile-drained fraction [-]
+   ALLOCATE ( QTDRAIN     (XSTART:XEND,YSTART:YEND) )  ! accumulated tile drainage [mm]
+   ALLOCATE ( qtiledrain  (XSTART:XEND,YSTART:YEND) )  ! tile drainage per step [mm]
+   ALLOCATE ( ZWATBLE2D   (XSTART:XEND,YSTART:YEND) )  ! routing water table depth [m]
+
  ! Initialize accumulator variables to 0
    ACCPRCP = 0.0
    ACCECAN = 0.0
    ACCETRAN = 0.0
    ACCEDIR = 0.0
+   TD_FRACTION = 0.0
+   QTDRAIN     = 0.0
+   qtiledrain  = 0.0
+ ! Until the first routing step, or when not in the restart: Hooghoudt then
+ ! sees the water table at the surface for one step (cold start only).
+   ZWATBLE2D   = 0.0
 #endif
 
   COSZEN     = undefined_real
@@ -1248,6 +1265,19 @@ module module_NoahMP_hrldas_driver
                          IMPERV_2D)
     end if
 
+#ifdef WRF_HYDRO
+!------------------------------------------------------------------------
+! Tile-drained fraction for TILE_DRAINAGE_OPTION 1 and 2, from TDINPUT_FLNM
+!------------------------------------------------------------------------
+
+    if (noah_lsm%tile_drainage_option > 0) then
+        if (len_trim(noah_lsm%tdinput_flnm) == 0) &
+           call HYDRO_stop('TILE_DRAINAGE_OPTION > 0 requires TDINPUT_FLNM (file with the TD_FRACTION field) in namelist.hrldas')
+        CALL READ_TILE_DRAIN_MAP(noah_lsm%tdinput_flnm, XSTART, XEND, YSTART, YEND, &
+                                 TD_FRACTION)
+    end if
+#endif
+
 !------------------------------------------------------------------------
 ! For IOPT_RUN = 5 (MMF groundwater), read in necessary extra fields
 ! This option is not tested for parallel use in the offline driver
@@ -1384,6 +1414,20 @@ module module_NoahMP_hrldas_driver
      if(checkRstV("ACCECAN") .eq. 0) call get_from_restart(xstart, xend, xstart, ixfull, jxfull, "ACCECAN"  ,ACCECAN    )
      if(checkRstV("ACCEDIR") .eq. 0) call get_from_restart(xstart, xend, xstart, ixfull, jxfull, "ACCEDIR"  ,ACCEDIR    )
      if(checkRstV("ACCETRAN") .eq. 0) call get_from_restart(xstart, xend, xstart, ixfull, jxfull, "ACCETRAN" ,ACCETRAN    )
+     ! Tile drainage: missing from a restart written without tile drainage,
+     ! so not fatal; QTDRAIN then starts at 0 and ZWATBLE2D at the surface
+     ! until the first routing step.
+     if (noah_lsm%tile_drainage_option > 0) then
+        if(checkRstV("QTDRAIN") .eq. 0) call get_from_restart(xstart, xend, xstart, ixfull, jxfull, "QTDRAIN"  ,QTDRAIN    )
+     end if
+     if (noah_lsm%tile_drainage_option == 2) then
+        if(checkRstV("ZWATBLE2D") .eq. 0) then
+           call get_from_restart(xstart, xend, xstart, ixfull, jxfull, "ZWATBLE2D", ZWATBLE2D)
+        else
+           if (my_id .eq. IO_id) write(*,'("WARNING: ZWATBLE2D not in restart file; ", &
+                &"the first Hooghoudt tile drainage step uses a water table at the surface")')
+        end if
+     end if
 #endif
      ! SNICAR snow albedo state (HRLDAS restart names). Unlike HRLDAS, a
      ! variable missing from the restart (e.g. a restart from a non-SNICAR
@@ -1593,6 +1637,18 @@ module module_NoahMP_hrldas_driver
          infxsrt,sfcheadrt,soldrain,ix,jx,NSOIL, SMOIS,real(noah_lsm%noah_timestep), &
          olddate,zsoil(1:NSOIL))
 
+   ! Tile drainage needs the routing side (hydro.namelist, read in HYDRO_ini):
+   !  - the drained water leaves the soil column, so it must be routed to the
+   !    channels (TDRAINRT = 1), or it would be lost;
+   !  - Hooghoudt (option 2) uses the routing water table, which only the
+   !    subsurface routing computes.
+   if (noah_lsm%tile_drainage_option > 0 .and. nlst(did)%TDRAINRT /= 1) &
+      call HYDRO_stop('TILE_DRAINAGE_OPTION > 0 in namelist.hrldas requires TDRAINRT = 1 in hydro.namelist')
+   if (noah_lsm%tile_drainage_option == 0 .and. nlst(did)%TDRAINRT /= 0) &
+      call HYDRO_stop('TDRAINRT = 1 in hydro.namelist requires TILE_DRAINAGE_OPTION > 0 in namelist.hrldas')
+   if (noah_lsm%tile_drainage_option == 2 .and. nlst(did)%SUBRTSWCRT /= 1) &
+      call HYDRO_stop('TILE_DRAINAGE_OPTION = 2 (Hooghoudt) requires subsurface routing (SUBRTSWCRT = 1) for the water table depth')
+
 call get_iocflag(1, io_config_outputs)
 call get_rstrt_swc(1, reset_flag)
 
@@ -1606,6 +1662,7 @@ if (reset_flag == 1) then
      UDRUNOFF = 0.0
      ACSNOM = 0.0
      ACSNOW = 0.0
+     QTDRAIN = 0.0
 endif
 #endif
 
@@ -1733,8 +1790,9 @@ end subroutine land_driver_ini
 
 #ifdef WRF_HYDRO
       if(forc_typ .eq. 8) then
-          call read_forc_ldasout(olddate,hgrid, noah_lsm%indir, dtbl,ix,jx,infxsrt,soldrain)
-          call hrldas_drv_HYDRO(TSLB(:,1:NSOIL,:),SMOIS(:,1:NSOIL,:),SH2O(:,1:NSOIL,:),infxsrt,sfcheadrt,soldrain,ix,jx,NSOIL)
+          call read_forc_ldasout(olddate,hgrid, noah_lsm%indir, dtbl,ix,jx,infxsrt,soldrain, &
+                                 noah_lsm%tile_drainage_option > 0, qtiledrain)
+          call hrldas_drv_HYDRO(TSLB(:,1:NSOIL,:),SMOIS(:,1:NSOIL,:),SH2O(:,1:NSOIL,:),infxsrt,sfcheadrt,soldrain,qtiledrain,ZWATBLE2D,ix,jx,NSOIL)
           call geth_newdate(newdate, olddate, nint(dtbl))
           olddate = newdate
           return
@@ -1749,7 +1807,7 @@ end subroutine land_driver_ini
           call getNameList('igrid', igrid_hydro)  !! get hydro namelist info :: case sensitive
           write(hgrid_hydro,'(I1)') igrid_hydro
           call read_channel_only(olddate, hgrid_hydro, noah_lsm%indir, noah_lsm%forcing_timestep)
-          call hrldas_drv_HYDRO(TSLB(:,1:NSOIL,:),SMOIS(:,1:NSOIL,:),SH2O(:,1:NSOIL,:),infxsrt,sfcheadrt,soldrain,ix,jx,NSOIL)
+          call hrldas_drv_HYDRO(TSLB(:,1:NSOIL,:),SMOIS(:,1:NSOIL,:),SH2O(:,1:NSOIL,:),infxsrt,sfcheadrt,soldrain,qtiledrain,ZWATBLE2D,ix,jx,NSOIL)
           call geth_newdate(newdate, olddate, nint(dtbl))
           olddate = newdate
           return
@@ -1941,6 +1999,7 @@ end subroutine land_driver_ini
 #endif
 #ifdef WRF_HYDRO
                  sfcheadrt,INFXSRT,soldrain,                          &    !O
+                 qtiledrain,QTDRAIN,TD_FRACTION,ZWATBLE2D,            &
 #endif
                 ids,ide, jds,jde, kds,kde,                      &
                 ims,ime, jms,jme, kms,kme,                      &
@@ -2007,7 +2066,7 @@ end subroutine land_driver_ini
 #ifdef WRF_HYDRO
      call geth_newdate(newdate, olddate, nint(dtbl))
      olddate = newdate
-     call hrldas_drv_HYDRO(TSLB(:,1:NSOIL,:),SMOIS(:,1:NSOIL,:),SH2O(:,1:NSOIL,:),infxsrt,sfcheadrt,soldrain,ix,jx,NSOIL)
+     call hrldas_drv_HYDRO(TSLB(:,1:NSOIL,:),SMOIS(:,1:NSOIL,:),SH2O(:,1:NSOIL,:),infxsrt,sfcheadrt,soldrain,qtiledrain,ZWATBLE2D,ix,jx,NSOIL)
 #endif
 
 ! Output for history
@@ -2353,6 +2412,11 @@ subroutine  ldas_output(itime, state)
    call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,1,QSLATXY,IVGTYP,124)
    call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,1,m_to_mm(QLATXY),IVGTYP,125)
    end if ! runoff_option == 5
+   ! Tile drainage (126) is only in the dictionary-driven file when
+   ! TILE_DRAINAGE_OPTION > 0 (see output_NoahMP_NWM).
+   if (noah_lsm%tile_drainage_option > 0) then
+   call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,1,QTDRAIN,IVGTYP,126)
+   end if
 #endif /* WRF_HYDRO */
 
 !#ifdef WRF_HYDRO
@@ -2466,6 +2530,8 @@ subroutine lsm_restart(state)
   call add_to_restart(ncid,ACCECAN   , "ACCECAN" )
   call add_to_restart(ncid,ACCEDIR   , "ACCEDIR" )
   call add_to_restart(ncid,ACCETRAN  , "ACCETRAN" )
+  if (noah_lsm%tile_drainage_option > 0)  call add_to_restart(ncid,QTDRAIN  , "QTDRAIN"  )
+  if (noah_lsm%tile_drainage_option == 2) call add_to_restart(ncid,ZWATBLE2D, "ZWATBLE2D")
 #endif
 ! below for opt_run = 5
   call add_to_restart(ncid,SMOISEQ   , "SMOISEQ"  , layers="SOIL"  )
@@ -2603,6 +2669,10 @@ subroutine lsm_rst_bi_out(state)
         write(iunit,ERR=101) SNICAR_STATE(:,:,:,isnicar)
      enddo
   end if
+#ifdef WRF_HYDRO
+  if (noah_lsm%tile_drainage_option > 0)  write(iunit,ERR=101) QTDRAIN
+  if (noah_lsm%tile_drainage_option == 2) write(iunit,ERR=101) ZWATBLE2D
+#endif
 ! #ifndef REALTIME
 ! #ifdef WRF_HYDRO
 !   write(iunit,ERR=101) ACCPRCP
@@ -2758,6 +2828,10 @@ subroutine lsm_rst_bi_in(state)
      enddo
      call SNICAR_MASSCONC_INIT(state%SNICEXY, state%SNLIQXY)
   end if
+#ifdef WRF_HYDRO
+  if (noah_lsm%tile_drainage_option > 0)  read(iunit,ERR=101) QTDRAIN
+  if (noah_lsm%tile_drainage_option == 2) read(iunit,ERR=101) ZWATBLE2D
+#endif
 
   ! read(iunit,ERR=101) PSNOWLIQXY
 ! #ifndef REALTIME
@@ -2894,6 +2968,8 @@ subroutine define_rst_variables(ncid, state)
   call define_rst_var(ncid,ACCECAN   , "ACCECAN" )
   call define_rst_var(ncid,ACCEDIR   , "ACCEDIR" )
   call define_rst_var(ncid,ACCETRAN  , "ACCETRAN" )
+  if (noah_lsm%tile_drainage_option > 0)  call define_rst_var(ncid,QTDRAIN  , "QTDRAIN"  )
+  if (noah_lsm%tile_drainage_option == 2) call define_rst_var(ncid,ZWATBLE2D, "ZWATBLE2D")
 #endif
 ! below for opt_run = 5
   call define_rst_var(ncid,SMOISEQ   , "SMOISEQ"  , layers="SOIL"  )

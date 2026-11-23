@@ -1625,7 +1625,7 @@ end subroutine drive_CHANNEL
         LNLINKSL, &
         gtoNode,toNodeInd,nToNodeInd,   &
 #endif
-         CH_LNKRT_SL, landRunOff  &
+         CH_LNKRT_SL, landRunOff, tiledrainRunOff  &
 #ifdef WRF_HYDRO_NUDGING
        , nudge &
 #endif
@@ -1633,7 +1633,7 @@ end subroutine drive_CHANNEL
        , qSfcLatRunoff,     qBucket                  &
        , QLateral, velocity, qloss                   &
        , HLINK                                       &
-       , nsize , OVRTSWCRT, SUBRTSWCRT, channel_only, channelBucket_only, &
+       , nsize , OVRTSWCRT, SUBRTSWCRT, TDRAINRT, channel_only, channelBucket_only, &
        channel_bypass)
 
        use module_UDMAP, only: LNUMRSL, LUDRSL
@@ -1652,13 +1652,16 @@ end subroutine drive_CHANNEL
        implicit none
 
 ! -------- DECLARATIONS ------------------------
-       integer, intent(IN) :: did, IXRT,JXRT,channel_option, OVRTSWCRT, SUBRTSWCRT
+       integer, intent(IN) :: did, IXRT,JXRT,channel_option, OVRTSWCRT, SUBRTSWCRT, TDRAINRT
        integer, intent(IN) :: NLAKES, NLINKSL, nlinks
        integer, intent(INOUT) :: KT   ! flag of cold start (1) or continue run.
        real, intent(IN), dimension(IXRT,JXRT)    :: QSTRMVOLRT
        real, intent(IN), dimension(IXRT,JXRT)    :: LAKEINFLORT
        real, intent(IN), dimension(IXRT,JXRT)    :: QINFLOWBASE
        real, dimension(ixrt,jxrt) :: landRunOff
+       ! Tile drainage on the routing grid [mm per step]; only allocated (and
+       ! only used) when TDRAINRT = 1 outside channel-only runs.
+       real, allocatable, dimension(:,:), intent(in) :: tiledrainRunOff
 
        integer(kind=int64), intent(IN), dimension(IXRT,JXRT) :: CH_LNKRT
        integer(kind=int64), intent(IN), dimension(IXRT,JXRT) :: CH_LNKRT_SL
@@ -1884,6 +1887,38 @@ else
               accSfcLatRunoff(1:NLINKSL) = accSfcLatRunoff(1:NLINKSL) + tmpQLateral(1:NLINKSL) * DT
       end if
 
+   endif
+
+   ! Tile drainage (Noah-MP TILE_DRAINAGE_OPTION > 0) goes straight to the
+   ! channel as quickflow, mapped to reaches with the same land-cell weights as
+   ! landRunOff. It is added to (not substituted for) the qSfcLatRunoff /
+   ! accSfcLatRunoff output, so channel-only runs forced from that output see
+   ! the tile water too. This block comes after the two above because they
+   ! assign qSfcLatRunoff rather than add to it.
+   if(TDRAINRT .eq. 1) then
+      tmpLQLateral = 0
+      tmpQLateral = 0
+      do k = 1, LNUMRSL
+         do m = 1, LUDRSL(k)%ncell
+            ii =  LUDRSL(k)%cell_i(m)
+            jj =  LUDRSL(k)%cell_j(m)
+            LQLateral(k) = LQLateral(k)+tiledrainRunOff(ii,jj)*LUDRSL(k)%cellweight(m)/1000 &
+                 *LUDRSL(k)%cellArea(m)/DT
+            tmpLQLateral(k) = tmpLQLateral(k)+tiledrainRunOff(ii,jj)*LUDRSL(k)%cellweight(m)/1000 &
+                 *LUDRSL(k)%cellArea(m)/DT
+         end do
+      end do
+
+#ifdef MPP_LAND
+      call updateLinkV(tmpLQLateral, tmpQLateral)
+#endif
+      if(NLINKSL .gt. 0) then
+         if(nlst(1)%output_channelBucket_influx .eq. 1 .OR. &
+            nlst(1)%output_channelBucket_influx .eq. 2       ) &
+              qSfcLatRunoff(1:NLINKSL) = qSfcLatRunoff(1:NLINKSL) + tmpQLateral(1:NLINKSL)
+         if(nlst(1)%output_channelBucket_influx .eq. 3) &
+              accSfcLatRunoff(1:NLINKSL) = accSfcLatRunoff(1:NLINKSL) + tmpQLateral(1:NLINKSL) * DT
+      end if
    endif
 
 #ifdef MPP_LAND

@@ -105,6 +105,7 @@ CONTAINS
 #endif
 #ifdef WRF_HYDRO
                sfcheadrt,INFXSRT,soldrain,                                  &
+               qtiledrain,QTDRAIN,TD_FRACTION,ZWATBLE2D,                    &
 #endif
                ids,ide,  jds,jde,  kds,kde,                    &
                ims,ime,  jms,jme,  kms,kme,                    &
@@ -198,6 +199,11 @@ CONTAINS
     REAL,    DIMENSION( ims:ime,          jms:jme ), INTENT(IN   ), OPTIONAL ::  MP_HAIL   ! hail precipitation entering land model [mm]       ! MB/AN : v3.7
 #ifdef WRF_HYDRO
     REAL,    DIMENSION( ims:ime,          jms:jme ), INTENT(INOUT) ::  sfcheadrt,INFXSRT,soldrain   ! for WRF-Hydro
+    ! Tile drainage (TILE_DRAINAGE_OPTION > 0)
+    REAL,    DIMENSION( ims:ime,          jms:jme ), INTENT(INOUT) ::  qtiledrain  ! tile drainage this step [mm], to the routing
+    REAL,    DIMENSION( ims:ime,          jms:jme ), INTENT(INOUT) ::  QTDRAIN     ! accumulated tile drainage [mm]
+    REAL,    DIMENSION( ims:ime,          jms:jme ), INTENT(IN   ) ::  TD_FRACTION ! tile-drained fraction [-]
+    REAL,    DIMENSION( ims:ime,          jms:jme ), INTENT(IN   ) ::  ZWATBLE2D   ! routing water table depth [m] (Hooghoudt)
 #endif
 #ifdef SPATIAL_SOIL
     REAL,    DIMENSION( ims:ime, 1:nsoil, jms:jme ), INTENT(IN) ::  BEXP_3D   ! C-H B exponent
@@ -454,6 +460,7 @@ CONTAINS
     REAL                                :: FVEGMP       ! greenness vegetation fraction [-]
     REAL                                :: RUNSF        ! surface runoff [mm/s]
     REAL                                :: RUNSB        ! subsurface runoff [mm/s]
+    REAL                                :: QTLDRN       ! tile drainage [mm per step]
     REAL                                :: ECAN         ! evaporation of intercepted water (mm/s)
     REAL                                :: ETRAN        ! transpiration rate (mm/s)
     REAL                                :: ESOIL        ! soil surface evaporation rate (mm/s]
@@ -813,8 +820,8 @@ CONTAINS
     !    option 4 makes Noah-MP read 2D/3D parameter arrays (soil, VIC,
     !    irrigation, tile drainage) that are never filled.
     !  - Crop: the bridge sets the crop type to 0, so the crop model never runs.
-    !  - Irrigation and tile drainage: their input fields (irrigation
-    !    fractions, tile drainage fraction) and irrigation state are not passed.
+    !  - Irrigation: its input fields (irrigation fractions) and irrigation
+    !    state are not passed.
     !  - Soil timestep: the bridge runs the soil solve every Noah-MP step.
     if (NoahmpIO_sub%IOPT_SOIL /= 1) &
        call wrf_error_fatal('SOIL_DATA_OPTION must be 1 with WRF-Hydro (soil properties come from the soil properties file)')
@@ -822,8 +829,15 @@ CONTAINS
        call wrf_error_fatal('CROP_OPTION > 0 is not yet supported with WRF-Hydro; set CROP_OPTION = 0')
     if (NoahmpIO_sub%IOPT_IRR /= 0) &
        call wrf_error_fatal('IRRIGATION_OPTION > 0 is not yet supported with WRF-Hydro; set IRRIGATION_OPTION = 0')
-    if (NoahmpIO_sub%IOPT_TDRN /= 0) &
-       call wrf_error_fatal('TILE_DRAINAGE_OPTION > 0 is not yet supported with WRF-Hydro; set TILE_DRAINAGE_OPTION = 0')
+    ! Tile drainage: Noah-MP only runs either scheme with SURFACE_RUNOFF_OPTION
+    ! = 3 (SoilWaterMain) and otherwise silently drains nothing. The drained
+    ! water goes to the channels through the routing (TDRAINRT = 1, checked in
+    ! land_driver_ini). Parameters are the soil-type values from
+    ! noahmp_tiledrain_parameters in NoahmpTable.TBL.
+    if (NoahmpIO_sub%IOPT_TDRN < 0 .or. NoahmpIO_sub%IOPT_TDRN > 2) &
+       call wrf_error_fatal('TILE_DRAINAGE_OPTION must be 0, 1 (simple) or 2 (Hooghoudt)')
+    if (NoahmpIO_sub%IOPT_TDRN > 0 .and. NoahmpIO_sub%IOPT_RUNSRF /= 3) &
+       call wrf_error_fatal('TILE_DRAINAGE_OPTION > 0 requires SURFACE_RUNOFF_OPTION = 3 (Noah-MP runs tile drainage only with that option)')
     if (noahmp_io_singleton%soiltstep > 0.0) then
        if (nint(noahmp_io_singleton%soiltstep / DT) > 1) &
           call wrf_error_fatal('SOIL_TIMESTEP longer than NOAH_TIMESTEP is not yet supported with WRF-Hydro; set SOIL_TIMESTEP = 0')
@@ -877,6 +891,7 @@ CONTAINS
 ! IN only
 
        COSZ   = COSZIN  (I,J)                         ! cos zenith angle []
+       QTLDRN = 0.0                                   ! tile drainage; stays 0 on glacier cells
        LAT    = XLATIN  (I,J)                         ! latitude [rad]
        Z_ML   = 0.5*DZ8W(I,1,J)                       ! DZ8W: thickness of full levels; ZLVL forcing height [m]
        VEGTYP = IVGTYP(I,J)                           ! vegetation type
@@ -1582,7 +1597,10 @@ CONTAINS
 
 #ifdef WRF_HYDRO
          NoahmpIO_sub%sfcheadrt(1,1)  = sfcheadrt(I,J)
-         NoahmpIO_sub%ZWATBLE2D(1,1)  = 0.0
+         ! Tile drainage inputs (WaterVarInTransfer): drained fraction, and the
+         ! routing water table depth used by Hooghoudt under WRF_HYDRO
+         NoahmpIO_sub%TD_FRACTION(1,1) = TD_FRACTION(I,J)
+         NoahmpIO_sub%ZWATBLE2D(1,1)   = ZWATBLE2D(I,J)
 #endif
 
          ! SNICAR per-layer state (WaterVarInTransfer reads it when IOPT_ALB = 3)
@@ -1832,6 +1850,8 @@ CONTAINS
          ! Water fluxes (RunoffSurface is mm/dt_soil, convert to mm/s)
          RUNSF  = noahmp_col%water%flux%RunoffSurface / DT
          RUNSB  = noahmp_col%water%flux%RunoffSubsurface / DT
+         ! TileDrain is mm per soil timestep, and the soil timestep is DT here
+         QTLDRN = noahmp_col%water%flux%TileDrain
          ECAN   = noahmp_col%water%flux%EvapCanopyNet
          ETRAN  = noahmp_col%water%flux%Transpiration
          ESOIL  = noahmp_col%water%flux%EvapGroundNet
@@ -1937,6 +1957,8 @@ CONTAINS
 
             soldrain(i,j) = max(RUNSB*dt, 0.)        !mm , underground runoff
             INFXSRT(i,j) = RUNSF*dt        !mm , surface runoff
+            qtiledrain(i,j) = max(QTLDRN, 0.)        !mm , tile drainage, to the channels
+            QTDRAIN(i,j)    = QTDRAIN(i,j) + QTLDRN  !mm , accumulated tile drainage
 
 #endif
 

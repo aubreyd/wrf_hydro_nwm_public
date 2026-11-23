@@ -19,11 +19,12 @@ implicit none
 
 ! Declare parameter values for module.
 integer, parameter :: numChVars = 11
-integer, parameter :: numLdasVars = 125
+integer, parameter :: numLdasVars = 126
 ! Note: if more ldas variables are added the logic will need to be changed in
 !       module_NWM_io.F:output_NoahMP_NWM for when to close the restart file
 integer, parameter :: numLdasVars_crocus_off = 98
-integer, parameter :: numLdasVars_mmf_off = 116 ! last Crocus variable; 117-125 are MMF groundwater
+integer, parameter :: numLdasVars_mmf_off = 116  ! last Crocus variable; 117-125 are MMF groundwater
+integer, parameter :: numLdasVars_tile_off = 125 ! last MMF variable; 126 is tile drainage
 
 integer, parameter :: numRtDomainVars = 5
 integer, parameter :: numLakeVars = 2
@@ -1085,7 +1086,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                                "PSNOWSWE", "FLOW_ICE", "FLOW_SNOW",&                     !114-116
                                "SMCWTD","RECH","DEEPRECH",&                              !117-119
                                "QRFS","QRF","QSPRINGS",&                                 !120-122
-                               "QSPRING","QSLAT","QLAT"]                                 !123-125
+                               "QSPRING","QSLAT","QLAT",&                                !123-125
+                               "QTDRAIN"]                                                !126
 
   ldasOutDict%longName(:) = [character(len=128) :: &
                               "Dominant vegetation category",&          !1
@@ -1212,7 +1214,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                                "accumulated seeping water",&                                   !122
                                "seeping water, per groundwater step",&                         !123
                                "accumulated lateral flow",&                                    !124
-                               "lateral flow, per groundwater step"]                           !125
+                               "lateral flow, per groundwater step",&                          !125
+                               "accumulated tile drainage"]                                    !126
 
    ldasOutDict%units(:) = [character(len=64) :: &
                             "category","category","-","-","-", &               !1-5
@@ -1243,7 +1246,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                             "kg m-2","kg/m2","kg/m2",&                         !114-116
                             "m3 m-3","mm","mm",&                               !117-119
                             "mm","mm","mm",&                                   !120-122
-                            "mm","mm","mm"]                                    !123-125
+                            "mm","mm","mm",&                                   !123-125
+                            "mm"]                                              !126
 
    ldasOutDict%scaleFactor(:) = [1.0, 1.0, 0.01, 0.1, 0.1, &                   !1-5
                                  0.1, 0.01, 0.1, 0.00001, 0.01, &              !6-10
@@ -1273,7 +1277,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                                  0.1, 0.001, 0.001, &                          !114-116
                                  0.001, 0.01, 0.00001, &                       !117-119
                                  0.01, 0.00001, 0.01, &                        !120-122
-                                 0.00001, 0.01, 0.00001 ]                      !123-125
+                                 0.00001, 0.01, 0.00001, &                     !123-125
+                                 0.01 ]                                        !126
 
    ldasOutDict%addOffset(:) = [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0, & !1-10
                                0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0, & !11-20
@@ -1293,7 +1298,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                                0.0,0.0,0.0, &                             !114-116
                                0.0,0.0,0.0, &                             !117-119
                                0.0,0.0,0.0, &                             !120-122
-                               0.0,0.0,0.0]                               !123-125
+                               0.0,0.0,0.0, &                             !123-125
+                               0.0]                                       !126
 
    ! Note that output flags will be set in the the output routine, and will vary
    ! by the IOC flag specified in hydro.namelist.
@@ -1315,7 +1321,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                              0,0,0, &               !114-116
                              0,0,0, &               !117-119
                              0,0,0, &               !120-122
-                             0,0,0]                 !123-125
+                             0,0,0, &               !123-125
+                             0]                     !126
 
    ldasOutDict%timeZeroFlag(:) = [1,1,1,1,1,1,1,1,1,1, & !1-10
                                   1,1,1,1,1,1,1,1,1,1, & !11-20
@@ -1335,7 +1342,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                                   1,1,1, &               !114-116
                                   1,1,1, &               !117-119
                                   1,1,1, &               !120-122
-                                  1,1,1]                 !123-125
+                                  1,1,1, &               !123-125
+                                  1]                     !126
 
    ldasOutDict%numLev(:) = [1,1,1,1,1,1,1,1,1,1, &  !1-10
                             1,1,1,1,1,1,1,1,1,1, &  !11-20
@@ -1355,7 +1363,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                             40,1,1, &               !114-116
                             1,1,1, &                !117-119
                             1,1,1, &                !120-122
-                            1,1,1]                  !123-125
+                            1,1,1, &                !123-125
+                            1]                      !126
    ldasOutDict%numLev(105:114) = ldasOutDict%act_lev ! Set crocus levels to number from namelist
 
    ldasOutDict%missingReal(:) = [-9999.0,-9999.0,-9999.0,-9999.0,-9999.0, & !1-5
@@ -1386,7 +1395,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                                  -9999.0,-9999.0,-9999.0,                 & !114-116
                                  -9999.0,-9999.0, -999.0,                 & !117-119
                                  -9999.0, -999.0,-9999.0,                 & !120-122
-                                  -999.0,-9999.0, -999.0 ]                  !123-125
+                                  -999.0,-9999.0, -999.0,                  & !123-125
+                                 -9999.0 ]                                  !126
 
    ldasOutDict%fillReal(:) = [-9999.0,-9999.0,-9999.0,-9999.0,-9999.0, & !1-5
                               -9999.0,-9999.0,-9999.0, -999.0,-9999.0, & !6-10
@@ -1416,7 +1426,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                               -9999.0,-9999.0,-9999.0,                 & !114-116
                               -9999.0,-9999.0, -999.0,                 & !117-119
                               -9999.0, -999.0,-9999.0,                 & !120-122
-                               -999.0,-9999.0, -999.0 ]                  !123-125
+                               -999.0,-9999.0, -999.0,                  & !123-125
+                              -9999.0 ]                                  !126
 
    ldasOutDict%validMinDbl(:) = [0.0d0, 0.0d0, 0.0d0, 0.0d0, 0.0d0, &                     !1-5
                                  -1000.0d0, -1.0d0, -1500.0d0, 0.0d0, 0.0d0, &            !6-10
@@ -1447,7 +1458,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                                  0.0d0, 0.0d0, 0.0d0, &                                   !114-116
                                  0.0d0, -1.0D+6, -100.0d0, &                              !117-119
                                  -1.0D+6, -100.0d0, 0.0d0, &                              !120-122
-                                 0.0d0, -1.0D+6, -100.0d0 ]                               !123-125
+                                 0.0d0, -1.0D+6, -100.0d0, &                              !123-125
+                                 0.0d0 ]                                                  !126
 
    ldasOutDict%validMaxDbl(:) = [100.0d0, 100.0d0, 1.0d0, 20.0d0, 20.0d0, &             !1-5
                                  3000.0d0, 1.0d0, 1500.0d0, 100.0d0, 1.0d0, &           !6-10
@@ -1478,7 +1490,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                                  1.0d6, 1.d5, 1.d5, &                                   !114-116
                                  1.0d0, 1.0D+6, 100.0d0, &                              !117-119
                                  1.0D+6, 100.0d0, 1.0D+6, &                             !120-122
-                                 100.0d0, 1.0D+6, 100.0d0]                              !123-125
+                                 100.0d0, 1.0D+6, 100.0d0, &                            !123-125
+                                 1.0D+6]                                                !126
 
    ! Loop through and calculate missing/fill/min/max values that will be placed
    ! into the NetCDF attributes after scale_factor/add_offset are applied.

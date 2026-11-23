@@ -1230,7 +1230,8 @@ subroutine output_NoahMP_NWM(outDir,iGrid,output_timestep,itime,startdate,date,i
                              1,1,1,&               !114-116
                              1,1,1,&               !117-119 MMF groundwater
                              1,1,1,&               !120-122
-                             1,1,1]                !123-125
+                             1,1,1,&               !123-125
+                             1]                    !126 tile drainage
 
   else if(nlst(1)%io_config_outputs .eq. 1) then
       ! Analysis and Assimilation
@@ -1252,7 +1253,8 @@ subroutine output_NoahMP_NWM(outDir,iGrid,output_timestep,itime,startdate,date,i
                              0,0,0,&               !114-116
                              0,0,0,&               !117-119 MMF groundwater
                              0,0,0,&               !120-122
-                             0,0,0]                !123-125
+                             0,0,0,&               !123-125
+                             1]                    !126 tile drainage
 
    else if(nlst(1)%io_config_outputs .eq. 2) then
       ! Short Range
@@ -1274,7 +1276,8 @@ subroutine output_NoahMP_NWM(outDir,iGrid,output_timestep,itime,startdate,date,i
                              0,0,0,&               !114-116
                              0,0,0,&               !117-119 MMF groundwater
                              0,0,0,&               !120-122
-                             0,0,0]                !123-125
+                             0,0,0,&               !123-125
+                             1]                    !126 tile drainage
 
    else if(nlst(1)%io_config_outputs .eq. 3) then
       ! Medium Range
@@ -1296,7 +1299,8 @@ subroutine output_NoahMP_NWM(outDir,iGrid,output_timestep,itime,startdate,date,i
                              0,0,0,&               !114-116
                              0,0,0,&               !117-119 MMF groundwater
                              0,0,0,&               !120-122
-                             0,0,0]                !123-125
+                             0,0,0,&               !123-125
+                             1]                    !126 tile drainage
 
    else if(nlst(1)%io_config_outputs .eq. 4) then
       ! Long Range
@@ -1318,7 +1322,8 @@ subroutine output_NoahMP_NWM(outDir,iGrid,output_timestep,itime,startdate,date,i
                              0,0,0,&               !114-116
                              0,0,0,&               !117-119 MMF groundwater
                              0,0,0,&               !120-122
-                             0,0,0]                !123-125
+                             0,0,0,&               !123-125
+                             1]                    !126 tile drainage
 
    else if(nlst(1)%io_config_outputs .eq. 5) then
       ! Retrospective
@@ -1340,7 +1345,8 @@ subroutine output_NoahMP_NWM(outDir,iGrid,output_timestep,itime,startdate,date,i
                              1,1,1,&               !114-116
                              1,1,1,&               !117-119 MMF groundwater
                              1,1,1,&               !120-122
-                             1,1,1]                !123-125
+                             1,1,1,&               !123-125
+                             1]                    !126 tile drainage
 
    else if(nlst(1)%io_config_outputs .eq. 6) then
       ! Diagnostics
@@ -1362,7 +1368,8 @@ subroutine output_NoahMP_NWM(outDir,iGrid,output_timestep,itime,startdate,date,i
                              1,1,1,&               !114-116
                              0,0,0,&               !117-119 MMF groundwater
                              0,0,0,&               !120-122
-                             0,0,0]                !123-125
+                             0,0,0,&               !123-125
+                             1]                    !126 tile drainage
    else
       call nwmCheck(diagFlag,1,'ERROR: Invalid IOC flag provided by namelist file.')
    endif
@@ -1377,11 +1384,18 @@ subroutine output_NoahMP_NWM(outDir,iGrid,output_timestep,itime,startdate,date,i
       fileMeta%outFlag(117:125) = 0
    end if
 
-   ! The driver only calls the Crocus (99-116) and MMF (117-125) variables when
-   ! those options are on, so numVars is the last index it calls; the file is
-   ! closed after that variable.
-   if (noah_lsm%runoff_option == 5) then
-      fileMeta%numVars = numLdasVars            ! 125
+   ! Tile drainage only exists with TILE_DRAINAGE_OPTION > 0
+   if (noah_lsm%tile_drainage_option == 0) then
+      fileMeta%outFlag(126) = 0
+   end if
+
+   ! The driver only calls the Crocus (99-116), MMF (117-125) and tile
+   ! drainage (126) variables when those options are on, so numVars is the
+   ! last index it calls; the file is closed after that variable.
+   if (noah_lsm%tile_drainage_option > 0) then
+      fileMeta%numVars = numLdasVars            ! 126
+   else if (noah_lsm%runoff_option == 5) then
+      fileMeta%numVars = numLdasVars_tile_off   ! 125
    else if (noah_lsm%crocus_opt /= 0) then
       fileMeta%numVars = numLdasVars_mmf_off    ! 116
    else

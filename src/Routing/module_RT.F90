@@ -126,6 +126,10 @@ CONTAINS
      if(nlst(did)%UDMP_OPT .eq. 1) then
         allocate ( RT_DOMAIN(did)%landRunOff (ixrt,jxrt) )
      endif
+     if(nlst(did)%TDRAINRT .eq. 1) then
+        allocate ( RT_DOMAIN(did)%tiledrainRunOff (ixrt,jxrt) )
+        RT_DOMAIN(did)%tiledrainRunOff = 0.0
+     endif
 
      !allocate( rt_domain(did)%subsurface%grid_transform%smcrt   	(IXRT,JXRT,NSOIL) )
      !rt_domain(did)%subsurface%grid_transform%smcrt   	= 0.0
@@ -274,6 +278,12 @@ CONTAINS
             rt_domain(did)%LKSAT    = 0.0
   allocate( rt_domain(did)%SOLDRAIN   (IX,JX) )
             rt_domain(did)%SOLDRAIN    = 0.0
+  if(nlst(did)%TDRAINRT .eq. 1) then
+     allocate( rt_domain(did)%QTILEDRAIN (IX,JX) )
+               rt_domain(did)%QTILEDRAIN  = 0.0
+     allocate( rt_domain(did)%ZWTBLETD   (IX,JX) )
+               rt_domain(did)%ZWTBLETD    = 0.0
+  endif
 
   allocate( rt_domain(did)%NEXP   (IX,JX) )
             rt_domain(did)%NEXP    = 1.0

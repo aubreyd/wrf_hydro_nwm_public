@@ -605,6 +605,14 @@ contains
                     endif
                 endif
 
+                ! Tile drainage from the LSM to the routing grid; added to the
+                ! channel lateral inflow in drive_CHANNEL_RSL.
+                if(nlst(did)%TDRAINRT .eq. 1) then
+                    call RunOffDisag(RT_DOMAIN(did)%QTILEDRAIN, RT_DOMAIN(did)%tiledrainRunOff,        &
+                        rt_domain(did)%dist_lsm(:,:,9),rt_domain(did)%overland%properties%distance_to_neighbor(:,:,9), &
+                        RT_DOMAIN(did)%INFXSWGT, nlst(did)%AGGFACTRT, RT_DOMAIN(did)%ix,RT_DOMAIN(did)%jx)
+                endif
+
 #ifdef HYDRO_D
                 call system_clock(count=clock_count_1, count_rate=clock_rate)
 #endif
@@ -720,6 +728,15 @@ contains
 ! step 6) aggregate specific fields from Hydro to LSM grid
                 if (nlst(did)%SUBRTSWCRT .ne.0  .or. nlst(did)%OVRTSWCRT .ne. 0 ) then
                     call aggregateDomain(did)
+                endif
+
+                ! Water table depth on the LSM grid for Noah-MP's Hooghoudt tile
+                ! drainage (TILE_DRAINAGE_OPTION = 2), which needs subsurface
+                ! routing (zwattablrt is computed there).
+                if (nlst(did)%TDRAINRT .eq. 1 .and. nlst(did)%SUBRTSWCRT .ne. 0) then
+                    call RunoffAggregate(rt_domain(did)%subsurface%properties%zwattablrt, &
+                        rt_domain(did)%ZWTBLETD, nlst(did)%AGGFACTRT, &
+                        rt_domain(did)%ix, rt_domain(did)%jx)
                 endif
 
             end if !! channel_only & channelBucket_only == 0
@@ -930,6 +947,7 @@ contains
                     , RT_DOMAIN(did)%gtoNode, RT_DOMAIN(did)%toNodeInd, RT_DOMAIN(did)%nToInd      &
 #endif
                     , RT_DOMAIN(did)%CH_LNKRT_SL, RT_DOMAIN(did)%landRunOff   &
+                    , RT_DOMAIN(did)%tiledrainRunOff   &
 #ifdef WRF_HYDRO_NUDGING
                     , RT_DOMAIN(did)%nudge &
 #endif
@@ -940,6 +958,7 @@ contains
                     ,                                     RT_DOMAIN(did)%HLINK    &
                     , rt_domain(did)%nlinksize,            nlst(did)%OVRTSWCRT &
                     ,                                     nlst(did)%SUBRTSWCRT &
+                    ,                                     nlst(did)%TDRAINRT &
                     , nlst(did)%channel_only , nlst(did)%channelBucket_only &
                     , nlst(did)%channel_bypass )
 

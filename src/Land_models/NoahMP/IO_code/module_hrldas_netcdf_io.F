@@ -893,6 +893,44 @@ contains
 
 !---------------------------------------------------------------------------------------------------------
 
+  subroutine read_tile_drain_map(tdinput_flnm, xstart, xend, ystart, yend, td_fraction)
+
+    ! Tile-drained fraction of each cell (0-1) for Noah-MP tile drainage
+    ! (TILE_DRAINAGE_OPTION 1 or 2), from the TD_FRACTION field in TDINPUT_FLNM.
+
+    implicit none
+    character(len=*),          intent(in)  :: tdinput_flnm
+    integer,                   intent(in)  :: xstart, xend, ystart, yend
+    real,    dimension(xstart:xend,ystart:yend), intent(out) :: td_fraction
+
+    character(len=256) :: units
+    integer :: ierr
+    integer :: ncid
+!------------------------------------------------------------------------------------------------------
+
+#ifdef _PARALLEL_
+    ierr = nf90_open_par(tdinput_flnm, NF90_NOWRITE, HYDRO_COMM_WORLD, MPI_INFO_NULL, ncid)
+#else
+    ierr = nf90_open(tdinput_flnm, NF90_NOWRITE, ncid)
+#endif
+    if (ierr /= 0) then
+       write(*,'("FATAL ERROR: In read_tile_drain_map():  Problem opening TDINPUT_FLNM file: ''", A, "''")') trim(tdinput_flnm)
+       stop
+    endif
+
+    call get_2d_netcdf("TD_FRACTION", ncid, td_fraction, units, xstart, xend, ystart, yend, FATAL, ierr)
+
+    ! missing or out-of-range values are treated as not tile drained
+    where ( (td_fraction < 0.0) .or. (td_fraction > 1.0) ) td_fraction = 0.0
+
+    ! Close the NetCDF file
+    ierr = nf90_close(ncid)
+    if (ierr /= 0) stop "FATAL ERROR: In module_hrldas_netcdf_io.F read_tile_drain_map() -  NF90_CLOSE"
+
+  end subroutine read_tile_drain_map
+
+!---------------------------------------------------------------------------------------------------------
+
   subroutine read_3d_soil(spatial_filename,xstart, xend,ystart, yend,           &
                           nsoil,bexp_3d,smcdry_3d,smcwlt_3d,smcref_3d,smcmax_3d,  &
 		          dksat_3d,dwsat_3d,psisat_3d,quartz_3d,refdk_2d,refkdt_2d,slope_2d,&

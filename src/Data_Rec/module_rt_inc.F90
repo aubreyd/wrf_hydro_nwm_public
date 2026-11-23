@@ -59,6 +59,7 @@ module module_rt_inc
   REAL,    allocatable, DIMENSION(:,:)      :: LATVAL,LONVAL !-- lat lon
   REAL,    allocatable, DIMENSION(:,:)      :: TERRAIN
   REAL,    allocatable, DIMENSION(:,:)      :: landRunOff   ! used for NHDPLUS only
+  REAL,    allocatable, DIMENSION(:,:)      :: tiledrainRunOff ! tile drainage on the routing grid [mm] (TDRAINRT = 1)
   REAL, allocatable,    DIMENSION(:)        :: CHLAT,CHLON   !  channel lat and lon
   ! INTEGER, allocatable, DIMENSION(:,:)    :: LAKE_MSKRT, BASIN_MSK,LAK_1K
   INTEGER, allocatable, DIMENSION(:,:)      :: LAK_1K
@@ -96,6 +97,8 @@ module module_rt_inc
   INTEGER, allocatable, DIMENSION(:,:)   :: GWSUBBASMSK  !GW basin mask grid
   REAL,    allocatable, DIMENSION(:,:)   :: qinflowbase  !strm inflow/baseflow from GW
   REAL,    allocatable, DIMENSION(:,:)   :: SOLDRAIN     !time-step drainage
+  REAL,    allocatable, DIMENSION(:,:)   :: QTILEDRAIN   !time-step tile drainage from the LSM [mm] (TDRAINRT = 1)
+  REAL,    allocatable, DIMENSION(:,:)   :: ZWTBLETD     !water table depth aggregated to the LSM grid [m] (TDRAINRT = 1)
   INTEGER, allocatable, DIMENSION(:,:)   :: gw_strm_msk  !GW basin mask grid
   INTEGER, allocatable, DIMENSION(:,:)   :: gw_strm_msk_lind  !GW basin mask grid tile maping index
   REAL,    allocatable, DIMENSION(:)     :: z_gwsubbas   !depth in GW bucket

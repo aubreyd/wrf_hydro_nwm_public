@@ -43,11 +43,17 @@ IMPERV_OPTION                     = 9  ! WRF-Hydro only (0->none; 1->total; 2->A
 SOIL_DATA_OPTION                  = 1  ! only 1 is supported with WRF-Hydro
 PEDOTRANSFER_OPTION               = 1  ! only used with SOIL_DATA_OPTION = 3, so no effect with WRF-Hydro
 
+! Tile drainage (0: off; 1: simple; 2: Hooghoudt). Requires SURFACE_RUNOFF_OPTION = 3,
+! TDRAINRT = 1 and UDMP_OPT = 1 in hydro.namelist (2 also requires SUBRTSWCRT = 1),
+! and a TDINPUT_FLNM file with the tile-drained fraction (TD_FRACTION, 0-1).
+! Parameters are by soil type, from noahmp_tiledrain_parameters in NoahmpTable.TBL.
+TILE_DRAINAGE_OPTION              = 0
+! TDINPUT_FLNM = "./DOMAIN/tile_drainage.nc"
+
 ! The following options are not yet supported with WRF-Hydro and must be 0
 CROP_OPTION                       = 0
 IRRIGATION_OPTION                 = 0
 IRRIGATION_METHOD                 = 0  ! only used when IRRIGATION_OPTION > 0
-TILE_DRAINAGE_OPTION              = 0
 WETLAND_OPTION                    = 0
 
 ! The following options are only used with the SNICAR snow albedo scheme (SNOW_ALBEDO_OPTION = 3).

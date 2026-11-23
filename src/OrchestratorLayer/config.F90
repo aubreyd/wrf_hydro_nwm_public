@@ -57,6 +57,8 @@ module config_base
      integer            :: pedotransfer_option = 0
      integer            :: crop_option = 0
      integer            :: imperv_option = 9
+     integer            :: tile_drainage_option = 0
+     character(len=256) :: tdinput_flnm = " "
 
      integer            :: split_output_count = 1
      integer            :: khour
@@ -177,6 +179,7 @@ module config_base
      integer            :: nLastObs
      integer            :: bucket_loss
      integer            :: imperv_adj
+     integer            :: TDRAINRT = 0  ! tile drainage to channels (Noah-MP TILE_DRAINAGE_OPTION > 0)
 
      logical            :: channel_bypass = .FALSE.
 
@@ -390,6 +393,16 @@ contains
       call hydro_stop('hydro.namelist ERROR: Invalid OVRTSWCRT specified')
    endif
 
+   ! Tile drainage (Noah-MP TILE_DRAINAGE_OPTION > 0) is added to the channel
+   ! lateral inflow through the user-defined reach mapping, so it needs
+   ! reach-based channel routing (UDMP_OPT = 1, which requires CHANRTSWCRT = 1).
+   if ((self%TDRAINRT .lt. 0 ) .or. (self%TDRAINRT .gt. 1) ) then
+      call hydro_stop('hydro.namelist ERROR: Invalid TDRAINRT specified')
+   endif
+   if ((self%TDRAINRT .eq. 1) .and. (self%UDMP_OPT .ne. 1) ) then
+      call hydro_stop('hydro.namelist ERROR: TDRAINRT = 1 requires reach-based routing (UDMP_OPT = 1)')
+   endif
+
    if ((self%OVRTSWCRT .eq. 1 ) .or. (self%SUBRTSWCRT .eq. 1) ) then
       if( (self%rt_option .lt. 1 ) .or. (self%rt_option .gt. 2) ) then
       !if(self%rt_option .ne. 1) then
@@ -552,7 +565,7 @@ contains
          GWBASESWCRT,  GW_RESTART,RSTRT_SWC,TERADJ_SOLAR, &
          sys_cpl, rst_typ, rst_bi_in, rst_bi_out, &
          gwChanCondSw, GwPreCycles, GwSpinCycles, GwPreDiagInterval, gwsoilcpl, &
-         UDMP_OPT, io_form_outputs, bucket_loss, imperv_adj
+         UDMP_OPT, io_form_outputs, bucket_loss, imperv_adj, TDRAINRT
     real:: DTRT_TER,DTRT_CH,dxrt, gwChanCondConstIn, gwChanCondConstOut, gwIhShift
     character(len=256) :: route_topo_f=""
     character(len=256) :: route_chan_f=""
@@ -643,7 +656,8 @@ contains
          CHRTOUT_DOMAIN,CHANOBS_DOMAIN,CHRTOUT_GRID,LSMOUT_DOMAIN,&
          RTOUT_DOMAIN, output_gw, outlake, &
          frxst_pts_out, udmap_file, UDMP_OPT, GWBUCKPARM_file, bucket_loss, &
-         io_config_outputs, io_form_outputs, hydrotbl_f, t0OutputFlag, output_channelBucket_influx, imperv_adj
+         io_config_outputs, io_form_outputs, hydrotbl_f, t0OutputFlag, output_channelBucket_influx, imperv_adj, &
+         TDRAINRT
 
    namelist /reservoir_nlist/ &
       reservoir_persistence_usgs, reservoir_persistence_usace, reservoir_parameter_file, reservoir_usgs_timeslice_path, &
@@ -687,6 +701,7 @@ contains
     reservoir_rfc_forecasts_lookback_hours = 24
     reservoir_type_specified = .FALSE.
     imperv_adj = 0
+    TDRAINRT = 0
 
 #ifdef WRF_HYDRO_NUDGING
     ! Default values for NUDGING_nlist
@@ -899,6 +914,7 @@ contains
     nlst(did)%compound_channel = compound_channel
     nlst(did)%channel_loss_option = channel_loss_option
     nlst(did)%imperv_adj = imperv_adj
+    nlst(did)%TDRAINRT = TDRAINRT
     ! files
     nlst(did)%route_topo_f = route_topo_f
     nlst(did)%route_chan_f = route_chan_f
@@ -1096,6 +1112,8 @@ contains
     noah_lsm%pedotransfer_option = noahmp_io_singleton%IOPT_PEDO
     noah_lsm%crop_option = noahmp_io_singleton%IOPT_CROP
     noah_lsm%imperv_option = noahmp_io_singleton%imperv_option
+    noah_lsm%tile_drainage_option = noahmp_io_singleton%IOPT_TDRN
+    noah_lsm%tdinput_flnm = noahmp_io_singleton%tdinput_flnm
 
     noah_lsm%split_output_count = noahmp_io_singleton%split_output_count
 

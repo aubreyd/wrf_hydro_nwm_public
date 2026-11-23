@@ -184,6 +184,12 @@ UDMP_OPT = 0
 ! If on, specify the user-defined mapping file (e.g.: "spatialweights.nc")
 !udmap_file = "./DOMAIN/spatialweights.nc"
 
+! Switch to route Noah-MP tile drainage to the channels...(0=no, 1=yes)
+! Must be 1 when TILE_DRAINAGE_OPTION > 0 in namelist.hrldas (and 0 otherwise).
+! Requires reach-based routing (UDMP_OPT=1); TILE_DRAINAGE_OPTION=2 (Hooghoudt)
+! also requires subsurface routing (SUBRTSWCRT=1) for the water table depth.
+TDRAINRT = 0
+
 /
 
 &reservoir_nlist

@@ -39,7 +39,7 @@ module module_HRLDAS_HYDRO
 
 CONTAINS
 
-    subroutine hrldas_cpl_HYDRO(STC,SMC,SH2OX,infxsrt,sfcheadrt,soldrain,ii,jj,kk)
+    subroutine hrldas_cpl_HYDRO(STC,SMC,SH2OX,infxsrt,sfcheadrt,soldrain,qtiledrain,ZWATBLE2D,ii,jj,kk)
 
 !---lpr added 2015-07-30---------
 #ifdef WRF_HYDRO_RAPID
@@ -54,6 +54,10 @@ CONTAINS
        integer k, gwsoilcpl
        real,dimension(ii,jj,kk) :: STC,SMC,SH2OX
        real,dimension(ii,jj) ::infxsrt,sfcheadrt, soldrain, qsgw
+       ! Tile drainage [mm per step] to the routing, and the routing water
+       ! table depth [m] back to the LSM (Noah-MP Hooghoudt tile drainage);
+       ! used only when TDRAINRT = 1.
+       real,dimension(ii,jj) :: qtiledrain, ZWATBLE2D
 
 !lpr add 2014-06-24
 #ifdef WRF_HYDRO_RAPID
@@ -149,6 +153,7 @@ CONTAINS
            RT_DOMAIN(did)%SH2OX = SH2OX
            RT_DOMAIN(did)%infxsrt = infxsrt
            RT_DOMAIN(did)%soldrain = soldrain
+           if(nlst(did)%TDRAINRT .eq. 1) RT_DOMAIN(did)%QTILEDRAIN = qtiledrain
         end if
 
            if(nlst(did)%GWBASESWCRT == 3) gw2d(did)%qsgw = qsgw
@@ -180,6 +185,8 @@ CONTAINS
            SMC = rt_domain(did)%SMC
            SH2OX = rt_domain(did)%SH2OX
            sfcheadrt = rt_domain(did)%overland%control%surface_water_head_lsm
+           if(nlst(did)%TDRAINRT .eq. 1 .and. nlst(did)%SUBRTSWCRT .ne. 0) &
+              ZWATBLE2D = rt_domain(did)%ZWTBLETD
         end if
         if(nlst(did)%GWBASESWCRT == 3)  qsgw = gw2d(did)%qsgw
 
