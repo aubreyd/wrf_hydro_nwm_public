@@ -42,7 +42,7 @@ SURFACE_RESISTANCE_OPTION         = 4
 IMPERV_OPTION                     = 9  ! WRF-Hydro only (0->none; 1->total; 2->Alley&Veenhuis; 9->orig)
                                        ! 1, 2: impervious fraction from imperv (0-1) in SPATIAL_FILENAME, or else
                                        ! IMPERV (percent) in HRLDAS_SETUP_FILE; without SPATIAL_SOIL, IMPERV_URBAN
-                                       ! from MPTABLE.TBL on urban cells
+                                       ! from NoahmpTable.TBL on urban cells
 SOIL_DATA_OPTION                  = 1  ! only 1 is supported with WRF-Hydro
 PEDOTRANSFER_OPTION               = 1  ! only used with SOIL_DATA_OPTION = 3, so no effect with WRF-Hydro
 

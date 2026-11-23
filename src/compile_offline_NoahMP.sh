@@ -72,7 +72,8 @@ if [ "$NWM_META" != "1" ]; then
     # If it is not an nwm version, copy the stock namelists and tables.
     cp ../template/NoahMP/namelist.hrldas .
     cp ../template/HYDRO/hydro.namelist .
-    cp ../Land_models/NoahMP/run/*TBL .
+    cp ../Land_models/NoahMP/noahmp/parameters/NoahmpTable.TBL .
+    cp ../Land_models/NoahMP/noahmp/parameters/snicar_*.nc .
     cp ../template/HYDRO/HYDRO.TBL .
     cp ../template/HYDRO/CHANPARM.TBL .
 else

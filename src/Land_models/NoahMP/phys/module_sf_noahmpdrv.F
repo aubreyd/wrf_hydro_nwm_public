@@ -120,9 +120,7 @@ CONTAINS
 #endif
                )
 !----------------------------------------------------------------
-    USE MODULE_SF_NOAHMPLSM
     USE module_sf_noahmp_glacier
-    USE NOAHMP_TABLES, ONLY: ISICE_TABLE, CO2_TABLE, O2_TABLE, HVB_TABLE, HVT_TABLE
     USE module_snowcro
     USE MODD_SNOW_PAR, ONLY: XZ0SN, XZ0HSN
     USE NoahmpVarType
@@ -552,7 +550,8 @@ CONTAINS
     INTEGER, PARAMETER                  :: NSNOW = NOAHMP_NSNOW ! number of snow layers fixed to 3
     REAL, PARAMETER                     :: undefined_value = -1.E36
 
-    type(noahmp_parameters) :: parameters
+    REAL, DIMENSION(1:NSOIL)            :: SMCMAX_COL   ! porosity for SOILSAT and the Crocus clamp
+    LOGICAL                             :: URBAN_CELL   ! urban vegetation type (1, 31-33)
     type(noahmp_type) :: noahmp_col
 
 
@@ -687,10 +686,6 @@ CONTAINS
     end if ! crocus_opt /= 0
 
 ! ----------------------------------------------------------------------
-
-    CALL NOAHMP_OPTIONS(IDVEG  ,IOPT_CRS  ,IOPT_BTR  ,IOPT_RUN  ,IOPT_SFC  ,IOPT_FRZ , &
-                     IOPT_INF  ,IOPT_RAD  ,IOPT_ALB  ,IOPT_SNF  ,IOPT_TBOT, IOPT_STC , &
-		     IOPT_RSF  ,IOPT_SOIL ,IOPT_PEDO ,IOPT_CROP, IOPT_IMPERV )
 
 ! ---------- Initialize submodule NoahmpIO bridge (once) ----------
     CALL INIT_NOAHMPIO_BRIDGE(NSOIL)
@@ -1012,62 +1007,33 @@ CONTAINS
           SOILTYP = 7
        ENDIF
 
+       ! Urban cell, as in the legacy URBAN_FLAG (urban type plus the low/high
+       ! density residential and high intensity industrial types 31-33)
+       URBAN_CELL = (VEGTYP == NoahmpIO_sub%ISURBAN_TABLE .or. &
+                     VEGTYP == 31 .or. VEGTYP == 32 .or. VEGTYP == 33)
+
+       ! Porosity used by the bridge itself (SOILSAT outputs and the Crocus
+       ! melt-out clamp), as the legacy parameters%smcmax was: spatial or table
+       ! value, the IMPERV_OPTION = 9 urban override, and a 1.0 cap
 #ifdef SPATIAL_SOIL
-       parameters%bexp   = BEXP_3D  (I,1:NSOIL,J) ! C-H B exponent
-       parameters%smcdry = SMCDRY_3D(I,1:NSOIL,J) ! Soil Moisture Limit: Dry
-       parameters%smcwlt = SMCWLT_3D(I,1:NSOIL,J) ! Soil Moisture Limit: Wilt
-       parameters%smcref = SMCREF_3D(I,1:NSOIL,J) ! Soil Moisture Limit: Reference
-       parameters%smcmax = SMCMAX_3D(I,1:NSOIL,J) ! Soil Moisture Limit: Max
-       parameters%dksat  = DKSAT_3D (I,1:NSOIL,J) ! Saturated Soil Conductivity
-       parameters%dwsat  = DWSAT_3D (I,1:NSOIL,J) ! Saturated Soil Diffusivity
-       parameters%psisat = PSISAT_3D(I,1:NSOIL,J) ! Saturated Matric Potential
-       parameters%quartz = QUARTZ_3D(I,1:NSOIL,J) ! Soil quartz content
-       parameters%refdk  = REFDK_2D (I,J)         ! Reference Soil Conductivity
-       parameters%refkdt = REFKDT_2D(I,J)         ! Soil Infiltration Parameter
-       parameters%slope  = SLOPE_2D (I,J)         ! Soil Drainage Parameter
-       parameters%cwpvt  = CWPVT_2D(I,J)          ! Canopy wind parameter
-       parameters%vcmx25 = VCMX25_2D(I,J)         ! VCmax at 25C
-       parameters%mp     = MP_2D(I,J)             ! Slope of Ball-Berry rs-P relationship
-       parameters%hvt    = HVT_2D(I,J)            ! Canopy Height
-       parameters%mfsno  = MFSNO_2D(I,J)          ! Snow cover m parameter
-       parameters%rsurf_exp = RSURFEXP_2D(I,J)    ! exponent in the shape parameter for soil resistance option 1
-       parameters%axaj   = AXAJ_2D(I,J)           ! Xinanjiang: Tension water distribution inflection parameter [-]
-       parameters%bxaj   = BXAJ_2D(I,J)           ! Xinanjiang: Tension water distribution shape parameter [-]
-       parameters%xxaj   = XXAJ_2D(I,J)           ! Xinanjiang: Free water distribution shape parameter [-]
-       parameters%imperv = IMPERV_2D(I,J)         ! impervious fraction
-       parameters%ssi    = SSI_2D(I,J)            ! liquid water holding capacity for snowpack (m3/m3)
-       parameters%snow_ret_fac = SNOWRETFAC_2D(I,J)   ! snowpack water release timescale factor (1/s)
-       parameters%tau0   = TAU0_2D(I,J)           ! tau0 from Yang97 eqn. 10a
-       parameters%rsurf_snow = RSURFSNOW_2D(I,J)  ! surface resistence for snow [s/m]
-       parameters%scamax = SCAMAX_2D(I,J)         ! maximum fractional snow covered area (0.0-1.0)
+       SMCMAX_COL(1:NSOIL) = SMCMAX_3D(I,1:NSOIL,J)
+#else
+       SMCMAX_COL(1:NSOIL) = NoahmpIO_sub%SMCMAX_TABLE(SOILTYP)
 #endif
-       CALL TRANSFER_MP_PARAMETERS(VEGTYP,SOILTYP,SLOPETYP,SOILCOLOR,CROPTYPE,parameters,iopt_imperv)
+       if (URBAN_CELL .and. IOPT_IMPERV == 9) SMCMAX_COL(1:NSOIL) = 0.45
+       SMCMAX_COL(1:NSOIL) = min(SMCMAX_COL(1:NSOIL), 1.0)
 
        GRAIN = 0.0                ! mass of grain [g/m2]
        GDD   = 0.0                ! growing degree days
        PGS   = 0                  ! crop growth stage
-
-       if (HVT_TABLE(VEGTYP) > 0.0) then
-         parameters%hvb = parameters%hvt * HVB_TABLE(VEGTYP) / HVT_TABLE(VEGTYP)
-       else
-         parameters%hvb = 0.0
-       endif
-
-       !ADCHANGE: Add some sanity checks in case calibration knocks the order of these out of sequence.
-       !The min diffs were pulled from the existing SOILPARM.TBL defaults.
-       !Currently water is 0, so enforcing 0 as the absolute min.
-       parameters%smcmax = min(parameters%smcmax, 1.0)
-       parameters%smcref = max(min(parameters%smcref, parameters%smcmax - 0.01), 0.0)
-       parameters%smcwlt = max(min(parameters%smcwlt, parameters%smcref - 0.01), 0.0)
-       parameters%smcdry = max(min(parameters%smcdry, parameters%smcref - 0.01), 0.0)
 
 ! Initialized local
 
        FICEOLD = 0.0
        FICEOLD(ISNOW+1:0) = SNICEXY(I,ISNOW+1:0,J) &  ! snow ice fraction
            /(SNICEXY(I,ISNOW+1:0,J)+SNLIQXY(I,ISNOW+1:0,J))
-       CO2PP  = CO2_TABLE * P_ML                      ! partial pressure co2 [Pa]
-       O2PP   = O2_TABLE  * P_ML                      ! partial pressure  o2 [Pa]
+       CO2PP  = NoahmpIO_sub%CO2_TABLE * P_ML         ! partial pressure co2 [Pa]
+       O2PP   = NoahmpIO_sub%O2_TABLE  * P_ML         ! partial pressure  o2 [Pa]
        FOLN   = 1.0                                   ! for now, set to nitrogen saturation
        QC     = undefined_value                       ! test dummy value
        PBLH   = undefined_value                       ! test dummy value ! PBL height
@@ -1196,7 +1162,7 @@ CONTAINS
 
        ! If running crocus, test if glaicer has has comletely melted, then RUN NoahMP
        IF ( (crocus_opt == 0) .or. (GLACINFOH == 1 .and. ZP_SNOWDZ(1,1) .eq. 0.0)) THEN
-          IF ( VEGTYP == ISICE_TABLE ) THEN
+          IF ( VEGTYP == NoahmpIO_sub%ISICE_TABLE ) THEN
              ICE = -1                           ! Land-ice point
              if (crocus_opt /= 0) &
                   GLACR = 1
@@ -1206,7 +1172,7 @@ CONTAINS
              CALL NOAHMP_GLACIER(I,       J,    COSZ,   NSNOW,   NSOIL,      DT, & ! IN : Time/Space/Model-related
                               T_ML,    P_ML,    U_ML,    V_ML,    Q_ML,    SWDN, & ! IN : Forcing
                               PRCP,    LWDN,    TBOT,    Z_ML, FICEOLD,   ZSOIL, & ! IN : Forcing
-                              parameters%swe_limit,                              & ! IN : Forcing
+                              NoahmpIO_sub%SWEMAXGLA_TABLE,                              & ! IN : Forcing
                              QSNOW, QRAIN, SNEQVO,  ALBOLD,   CM,   CH,   ISNOW, & ! IN/OUT :
                                SWE,     SMC,   ZSNSO,  SNDPTH,   SNICE,   SNLIQ, & ! IN/OUT :
                                 TG,     STC,   SMH2O,   TAUSS,  QSFC1D,          & ! IN/OUT :
@@ -1218,7 +1184,7 @@ CONTAINS
                              , sfcheadrt(i,j)                                      &
 #endif
                              )
-          ENDIF ! VEGTYP == ISICE_TABLE
+          ENDIF ! VEGTYP == NoahmpIO_sub%ISICE_TABLE
        ELSE IF (crocus_opt /= 0 .and. GLACINFOH == 1 .and. ZP_SNOWDZ(1,1) .gt. 0.0) THEN
           ICE = -1               ! Land-ice point
           GLACR= 1
@@ -1284,7 +1250,7 @@ CONTAINS
              CALL NOAHMP_GLACIER(     I,       J,    COSZ,   NSNOW,   NSOIL,      DT, & ! IN : Time/Space/Model-related
                   T_ML,    P_ML,    U_ML,    V_ML,    Q_ML,    SWDN,   & ! IN : Forcing
                   PRCP,    LWDN,    TBOT,    Z_ML, FICEOLD,   ZSOIL,   & ! IN : Forcing
-                  parameters%swe_limit                               , & ! IN : Forcing
+                  NoahmpIO_sub%SWEMAXGLA_TABLE                               , & ! IN : Forcing
                   QSNOW, QRAIN, SNEQVOH,  ALBOLD,   CM,   CH,   ISNOW, & ! IN/OUT :
 !                 SWE,     SMC,   ZSNSO,  SNDPTH,   SNICE,   SNLIQ,    & ! IN/OUT :
                   SWEH,     SMC,   ZSNSOTH,  SNDPTHH,   SNICEH,   SNLIQ, & ! IN/OUT :
@@ -1332,7 +1298,7 @@ CONTAINS
                ! Scaling liquid content based on original ratio (likely small since frozen).
                if (all(smc .gt. 0.)) then
                  liq_frac = smh2o/smc
-                 smc = min(smc, parameters%smcmax)
+                 smc = min(smc, SMCMAX_COL)
                  smh2o = smc*liq_frac
                endif
              end if
@@ -1342,7 +1308,7 @@ CONTAINS
                 ! If crocus is not running, use the original NOAH-MP glacier
        ELSE IF (crocus_opt /= 0 .and. &
             GLACINFOH .ne. 1 .and. &
-            VEGTYP == ISICE_TABLE) THEN ! all other glacier grid points
+            VEGTYP == NoahmpIO_sub%ISICE_TABLE) THEN ! all other glacier grid points
           ICE = -1
           GLACR= 1
           CALL NOAHMP_OPTIONS_GLACIER(IOPT_ALB  ,IOPT_SNF  ,IOPT_TBOT, IOPT_STC, IOPT_GLA )
@@ -1351,7 +1317,7 @@ CONTAINS
           CALL NOAHMP_GLACIER(     I,       J,    COSZ,   NSNOW,   NSOIL,      DT, & ! IN : Time/Space/Model-related
                T_ML,    P_ML,    U_ML,    V_ML,    Q_ML,    SWDN,  & ! IN : Forcing
                PRCP,    LWDN,    TBOT,    Z_ML, FICEOLD,   ZSOIL,  & ! IN : Forcing
-               parameters%swe_limit,                               &
+               NoahmpIO_sub%SWEMAXGLA_TABLE,                               &
                QSNOW, QRAIN, SNEQVO,  ALBOLD,   CM,   CH,   ISNOW, & ! IN/OUT :
                SWE,     SMC,   ZSNSO,  SNDPTH,   SNICE,   SNLIQ,   & ! IN/OUT :
                TG,     STC,   SMH2O,   TAUSS,  QSFC1D,             & ! IN/OUT :
@@ -1365,7 +1331,7 @@ CONTAINS
                )
        ENDIF
 
-       IF ((crocus_opt == 0 .and. VEGTYP == ISICE_TABLE) .or. GLACR == 1) THEN
+       IF ((crocus_opt == 0 .and. VEGTYP == NoahmpIO_sub%ISICE_TABLE) .or. GLACR == 1) THEN
          FSNO   = 1.0
          TV     = undefined_value     ! Output from standard Noah-MP undefined for glacier points
          TGB    = TG
@@ -1660,20 +1626,19 @@ CONTAINS
          ! Impervious surface option and per-cell fraction, set directly, not
          ! via NoahmpIO_sub (the fraction is only used by IMPERV_OPTION 1 and 2).
          ! With SPATIAL_SOIL it is IMPERV_2D (zero unless IMPERV_OPTION is 1-8);
-         ! otherwise the legacy IMPERV_URBAN (MPTABLE.TBL) on urban cells and 0
-         ! elsewhere, from TRANSFER_MP_PARAMETERS.
+         ! otherwise IMPERV_URBAN (NoahmpTable.TBL) on urban cells and 0 elsewhere.
          noahmp_col%config%nmlist%OptImpervious = IOPT_IMPERV
 #ifdef SPATIAL_SOIL
          noahmp_col%water%param%ImpervFracSfc   = IMPERV_2D(I,J)
 #else
-         noahmp_col%water%param%ImpervFracSfc   = parameters%IMPERV
+         noahmp_col%water%param%ImpervFracSfc   = merge(NoahmpIO_sub%IMPERV_URBAN_TABLE, 0.0, URBAN_CELL)
 #endif
 
 #ifdef SPATIAL_SOIL
          ! Forward spatial DOMAIN/soilproperties values into submodule param fields.
          ! Without SPATIAL_SOIL, the table values set by the *VarInTransfer
          ! routines stay.
-         ! The submodule's *VarInTransfer routines populate these from SOILPARM/GENPARM
+         ! The submodule's *VarInTransfer routines populate these from NoahmpTable.TBL
          ! table lookups by default; we override here with the per-cell spatial values
          ! the bridge already loads, matching the legacy SPATIAL_SOIL behavior.
          noahmp_col%water%param%SoilDrainSlope       = SLOPE_2D(I,J)
@@ -1802,7 +1767,7 @@ CONTAINS
 #ifdef SPATIAL_SOIL
          noahmp_col%water%param%SnowCoverFracMax = SCAMAX_2D(I,J)
 #else
-         noahmp_col%water%param%SnowCoverFracMax = parameters%scamax   ! SCAMAX (MPTABLE.TBL)
+         noahmp_col%water%param%SnowCoverFracMax = NoahmpIO_sub%SCAMAX_TABLE   ! SCAMAX (NoahmpTable.TBL)
 #endif
          !
          ! (4) Snow emissivity: legacy NoahMP hard-coded snow emissivity to 1.0
@@ -2018,9 +1983,9 @@ CONTAINS
              if(present(ACCEDIR)) ACCEDIR  (I,J)                = ACCEDIR(I,J) + ESOIL * DT
 
 	     ! Top 2 layer soil saturation
-             if(present(SOILSAT_TOP)) SOILSAT_TOP (I,J)           = SUM(SMC(1:2) * DZS(1:2)) / SUM(parameters%smcmax(1:2) * DZS(1:2))
+             if(present(SOILSAT_TOP)) SOILSAT_TOP (I,J)           = SUM(SMC(1:2) * DZS(1:2)) / SUM(SMCMAX_COL(1:2) * DZS(1:2))
 	     ! Soil column integrated soil saturation
-             if(present(SOILSAT)) SOILSAT (I,J)  = SUM(SMC(1:NSOIL) * DZS(1:NSOIL)) / SUM(parameters%smcmax(1:NSOIL) * DZS(1:NSOIL))
+             if(present(SOILSAT)) SOILSAT (I,J)  = SUM(SMC(1:NSOIL) * DZS(1:NSOIL)) / SUM(SMCMAX_COL(1:NSOIL) * DZS(1:NSOIL))
 	     ! Soil column integrated soil ice fraction
 	     if(present(SOILICE)) SOILICE (I,J)  = 1. - ( SUM(SMH2O(1:NSOIL) * DZS(1:NSOIL)) / SUM(SMC(1:NSOIL) * DZS(1:NSOIL)) )
              ! Snowpack average temperature (weighted by layer mass)
@@ -2180,360 +2145,6 @@ CONTAINS
   END SUBROUTINE noahmplsm
 !------------------------------------------------------
 
-SUBROUTINE TRANSFER_MP_PARAMETERS(VEGTYPE,SOILTYPE,SLOPETYPE,SOILCOLOR,CROPTYPE,parameters,iopt_imperv)
-
-  USE NOAHMP_TABLES
-  USE MODULE_SF_NOAHMPLSM
-
-  implicit none
-
-  INTEGER, INTENT(IN)    :: VEGTYPE
-  INTEGER, INTENT(IN)    :: SOILTYPE
-  INTEGER, INTENT(IN)    :: SLOPETYPE
-  INTEGER, INTENT(IN)    :: SOILCOLOR
-  INTEGER, INTENT(IN)    :: CROPTYPE
-  INTEGER, INTENT(IN)    :: iopt_imperv
-
-  type (noahmp_parameters), intent(inout) :: parameters
-
-  REAL    :: REFDK
-  REAL    :: REFKDT
-  REAL    :: FRZK
-  REAL    :: FRZFACT
-
-  parameters%ISWATER   =   ISWATER_TABLE
-  parameters%ISBARREN  =  ISBARREN_TABLE
-  parameters%ISICE     =     ISICE_TABLE
-  parameters%ISCROP    =    ISCROP_TABLE
-  parameters%EBLFOREST = EBLFOREST_TABLE
-
-  parameters%URBAN_FLAG = .FALSE.
-  IF( VEGTYPE == ISURBAN_TABLE                  .or. VEGTYPE == LOW_DENSITY_RESIDENTIAL_TABLE  .or. &
-      VEGTYPE == HIGH_DENSITY_RESIDENTIAL_TABLE .or. VEGTYPE == HIGH_INTENSITY_INDUSTRIAL_TABLE ) THEN
-     parameters%URBAN_FLAG = .TRUE.
-  ENDIF
-
-!------------------------------------------------------------------------------------------!
-! Transfer veg parameters
-!------------------------------------------------------------------------------------------!
-
-  parameters%CH2OP  =  CH2OP_TABLE(VEGTYPE)       !maximum intercepted h2o per unit lai+sai (mm)
-  parameters%DLEAF  =  DLEAF_TABLE(VEGTYPE)       !characteristic leaf dimension (m)
-  parameters%Z0MVT  =  Z0MVT_TABLE(VEGTYPE)       !momentum roughness length (m)
-!  parameters%HVT    =    HVT_TABLE(VEGTYPE)       !top of canopy (m)
-  parameters%HVB    =    HVB_TABLE(VEGTYPE)       !bottom of canopy (m)
-  parameters%DEN    =    DEN_TABLE(VEGTYPE)       !tree density (no. of trunks per m2)
-  parameters%RC     =     RC_TABLE(VEGTYPE)       !tree crown radius (m)
-!  parameters%MFSNO  =  MFSNO_TABLE(VEGTYPE)       !snowmelt m parameter ()
-  parameters%SAIM   =   SAIM_TABLE(VEGTYPE,:)     !monthly stem area index, one-sided
-  parameters%LAIM   =   LAIM_TABLE(VEGTYPE,:)     !monthly leaf area index, one-sided
-  parameters%SLA    =    SLA_TABLE(VEGTYPE)       !single-side leaf area per Kg [m2/kg]
-  parameters%DILEFC = DILEFC_TABLE(VEGTYPE)       !coeficient for leaf stress death [1/s]
-  parameters%DILEFW = DILEFW_TABLE(VEGTYPE)       !coeficient for leaf stress death [1/s]
-  parameters%FRAGR  =  FRAGR_TABLE(VEGTYPE)       !fraction of growth respiration  !original was 0.3
-  parameters%LTOVRC = LTOVRC_TABLE(VEGTYPE)       !leaf turnover [1/s]
-
-  parameters%C3PSN  =  C3PSN_TABLE(VEGTYPE)       !photosynthetic pathway: 0. = c4, 1. = c3
-  parameters%KC25   =   KC25_TABLE(VEGTYPE)       !co2 michaelis-menten constant at 25c (pa)
-  parameters%AKC    =    AKC_TABLE(VEGTYPE)       !q10 for kc25
-  parameters%KO25   =   KO25_TABLE(VEGTYPE)       !o2 michaelis-menten constant at 25c (pa)
-  parameters%AKO    =    AKO_TABLE(VEGTYPE)       !q10 for ko25
-!  parameters%VCMX25 = VCMX25_TABLE(VEGTYPE)       !maximum rate of carboxylation at 25c (umol co2/m**2/s)
-  parameters%AVCMX  =  AVCMX_TABLE(VEGTYPE)       !q10 for vcmx25
-  parameters%BP     =     BP_TABLE(VEGTYPE)       !minimum leaf conductance (umol/m**2/s)
-!  parameters%MP     =     MP_TABLE(VEGTYPE)       !slope of conductance-to-photosynthesis relationship
-  parameters%QE25   =   QE25_TABLE(VEGTYPE)       !quantum efficiency at 25c (umol co2 / umol photon)
-  parameters%AQE    =    AQE_TABLE(VEGTYPE)       !q10 for qe25
-  parameters%RMF25  =  RMF25_TABLE(VEGTYPE)       !leaf maintenance respiration at 25c (umol co2/m**2/s)
-  parameters%RMS25  =  RMS25_TABLE(VEGTYPE)       !stem maintenance respiration at 25c (umol co2/kg bio/s)
-  parameters%RMR25  =  RMR25_TABLE(VEGTYPE)       !root maintenance respiration at 25c (umol co2/kg bio/s)
-  parameters%ARM    =    ARM_TABLE(VEGTYPE)       !q10 for maintenance respiration
-  parameters%FOLNMX = FOLNMX_TABLE(VEGTYPE)       !foliage nitrogen concentration when f(n)=1 (%)
-  parameters%TMIN   =   TMIN_TABLE(VEGTYPE)       !minimum temperature for photosynthesis (k)
-
-  parameters%XL     =     XL_TABLE(VEGTYPE)       !leaf/stem orientation index
-  parameters%RHOL   =   RHOL_TABLE(VEGTYPE,:)     !leaf reflectance: 1=vis, 2=nir
-  parameters%RHOS   =   RHOS_TABLE(VEGTYPE,:)     !stem reflectance: 1=vis, 2=nir
-  parameters%TAUL   =   TAUL_TABLE(VEGTYPE,:)     !leaf transmittance: 1=vis, 2=nir
-  parameters%TAUS   =   TAUS_TABLE(VEGTYPE,:)     !stem transmittance: 1=vis, 2=nir
-
-  parameters%MRP    =    MRP_TABLE(VEGTYPE)       !microbial respiration parameter (umol co2 /kg c/ s)
-!  parameters%CWPVT  =  CWPVT_TABLE(VEGTYPE)       !empirical canopy wind parameter
-
-  parameters%WRRAT  =  WRRAT_TABLE(VEGTYPE)       !wood to non-wood ratio
-  parameters%WDPOOL = WDPOOL_TABLE(VEGTYPE)       !wood pool (switch 1 or 0) depending on woody or not [-]
-  parameters%TDLEF  =  TDLEF_TABLE(VEGTYPE)       !characteristic T for leaf freezing [K]
-
-  parameters%NROOT  =  NROOT_TABLE(VEGTYPE)       !number of soil layers with root present
-  parameters%RGL    =    RGL_TABLE(VEGTYPE)       !Parameter used in radiation stress function
-  parameters%RSMIN  =     RS_TABLE(VEGTYPE)       !Minimum stomatal resistance [s m-1]
-  parameters%HS     =     HS_TABLE(VEGTYPE)       !Parameter used in vapor pressure deficit function
-  parameters%TOPT   =   TOPT_TABLE(VEGTYPE)       !Optimum transpiration air temperature [K]
-  parameters%RSMAX  =  RSMAX_TABLE(VEGTYPE)       !Maximal stomatal resistance [s m-1]
-
-!------------------------------------------------------------------------------------------!
-! Transfer rad parameters
-!------------------------------------------------------------------------------------------!
-
-   parameters%ALBSAT    = ALBSAT_TABLE(SOILCOLOR,:)
-   parameters%ALBDRY    = ALBDRY_TABLE(SOILCOLOR,:)
-   parameters%ALBICE    = ALBICE_TABLE
-   parameters%ALBLAK    = ALBLAK_TABLE
-   parameters%OMEGAS    = OMEGAS_TABLE
-   parameters%BETADS    = BETADS_TABLE
-   parameters%BETAIS    = BETAIS_TABLE
-   parameters%EG        = EG_TABLE
-
-!------------------------------------------------------------------------------------------!
-! Transfer crop parameters
-!------------------------------------------------------------------------------------------!
-
-  IF(CROPTYPE > 0) THEN
-   parameters%PLTDAY    =    PLTDAY_TABLE(CROPTYPE)    ! Planting date
-   parameters%HSDAY     =     HSDAY_TABLE(CROPTYPE)    ! Harvest date
-   parameters%PLANTPOP  =  PLANTPOP_TABLE(CROPTYPE)    ! Plant density [per ha] - used?
-   parameters%IRRI      =      IRRI_TABLE(CROPTYPE)    ! Irrigation strategy 0= non-irrigation 1=irrigation (no water-stress)
-   parameters%GDDTBASE  =  GDDTBASE_TABLE(CROPTYPE)    ! Base temperature for GDD accumulation [C]
-   parameters%GDDTCUT   =   GDDTCUT_TABLE(CROPTYPE)    ! Upper temperature for GDD accumulation [C]
-   parameters%GDDS1     =     GDDS1_TABLE(CROPTYPE)    ! GDD from seeding to emergence
-   parameters%GDDS2     =     GDDS2_TABLE(CROPTYPE)    ! GDD from seeding to initial vegetative
-   parameters%GDDS3     =     GDDS3_TABLE(CROPTYPE)    ! GDD from seeding to post vegetative
-   parameters%GDDS4     =     GDDS4_TABLE(CROPTYPE)    ! GDD from seeding to intial reproductive
-   parameters%GDDS5     =     GDDS5_TABLE(CROPTYPE)    ! GDD from seeding to pysical maturity
-   parameters%C3C4      =      C3C4_TABLE(CROPTYPE)    ! photosynthetic pathway:  1. = c3 2. = c4
-   parameters%AREF      =      AREF_TABLE(CROPTYPE)    ! reference maximum CO2 assimulation rate
-   parameters%PSNRF     =     PSNRF_TABLE(CROPTYPE)    ! CO2 assimulation reduction factor(0-1) (caused by non-modeling part,e.g.pest,weeds)
-   parameters%I2PAR     =     I2PAR_TABLE(CROPTYPE)    ! Fraction of incoming solar radiation to photosynthetically active radiation
-   parameters%TASSIM0   =   TASSIM0_TABLE(CROPTYPE)    ! Minimum temperature for CO2 assimulation [C]
-   parameters%TASSIM1   =   TASSIM1_TABLE(CROPTYPE)    ! CO2 assimulation linearly increasing until temperature reaches T1 [C]
-   parameters%TASSIM2   =   TASSIM2_TABLE(CROPTYPE)    ! CO2 assmilation rate remain at Aref until temperature reaches T2 [C]
-   parameters%K         =         K_TABLE(CROPTYPE)    ! light extinction coefficient
-   parameters%EPSI      =      EPSI_TABLE(CROPTYPE)    ! initial light use efficiency
-   parameters%Q10MR     =     Q10MR_TABLE(CROPTYPE)    ! q10 for maintainance respiration
-   parameters%FOLN_MX   =   FOLN_MX_TABLE(CROPTYPE)    ! foliage nitrogen concentration when f(n)=1 (%)
-   parameters%LEFREEZ   =   LEFREEZ_TABLE(CROPTYPE)    ! characteristic T for leaf freezing [K]
-   parameters%DILE_FC   =   DILE_FC_TABLE(CROPTYPE,:)  ! coeficient for temperature leaf stress death [1/s]
-   parameters%DILE_FW   =   DILE_FW_TABLE(CROPTYPE,:)  ! coeficient for water leaf stress death [1/s]
-   parameters%FRA_GR    =    FRA_GR_TABLE(CROPTYPE)    ! fraction of growth respiration
-   parameters%LF_OVRC   =   LF_OVRC_TABLE(CROPTYPE,:)  ! fraction of leaf turnover  [1/s]
-   parameters%ST_OVRC   =   ST_OVRC_TABLE(CROPTYPE,:)  ! fraction of stem turnover  [1/s]
-   parameters%RT_OVRC   =   RT_OVRC_TABLE(CROPTYPE,:)  ! fraction of root tunrover  [1/s]
-   parameters%LFMR25    =    LFMR25_TABLE(CROPTYPE)    ! leaf maintenance respiration at 25C [umol CO2/m**2  /s]
-   parameters%STMR25    =    STMR25_TABLE(CROPTYPE)    ! stem maintenance respiration at 25C [umol CO2/kg bio/s]
-   parameters%RTMR25    =    RTMR25_TABLE(CROPTYPE)    ! root maintenance respiration at 25C [umol CO2/kg bio/s]
-   parameters%GRAINMR25 = GRAINMR25_TABLE(CROPTYPE)    ! grain maintenance respiration at 25C [umol CO2/kg bio/s]
-   parameters%LFPT      =      LFPT_TABLE(CROPTYPE,:)  ! fraction of carbohydrate flux to leaf
-   parameters%STPT      =      STPT_TABLE(CROPTYPE,:)  ! fraction of carbohydrate flux to stem
-   parameters%RTPT      =      RTPT_TABLE(CROPTYPE,:)  ! fraction of carbohydrate flux to root
-   parameters%GRAINPT   =   GRAINPT_TABLE(CROPTYPE,:)  ! fraction of carbohydrate flux to grain
-   parameters%BIO2LAI   =   BIO2LAI_TABLE(CROPTYPE)    ! leaf are per living leaf biomass [m^2/kg]
-  END IF
-
-!------------------------------------------------------------------------------------------!
-! Transfer global parameters
-!------------------------------------------------------------------------------------------!
-
-   parameters%CO2        =         CO2_TABLE
-   parameters%O2         =          O2_TABLE
-   parameters%TIMEAN     =      TIMEAN_TABLE
-   parameters%FSATMX     =      FSATMX_TABLE
-   parameters%Z0SNO      =       Z0SNO_TABLE
-   parameters%SWEMX      =       SWEMX_TABLE
-   parameters%GRAIN_GROWTH = GRAIN_GROWTH_TABLE
-   parameters%EXTRA_GROWTH = EXTRA_GROWTH_TABLE
-   parameters%DIRT_SOOT    =    DIRT_SOOT_TABLE
-   parameters%BATS_COSZ    =    BATS_COSZ_TABLE
-   parameters%BATS_VIS_NEW = BATS_VIS_NEW_TABLE
-   parameters%BATS_NIR_NEW = BATS_NIR_NEW_TABLE
-   parameters%BATS_VIS_AGE = BATS_VIS_AGE_TABLE
-   parameters%BATS_NIR_AGE = BATS_NIR_AGE_TABLE
-   parameters%BATS_VIS_DIR = BATS_VIS_DIR_TABLE
-   parameters%BATS_NIR_DIR = BATS_NIR_DIR_TABLE
-   parameters%SWE_LIMIT  =  SWE_LIMIT_TABLE
-
-! ----------------------------------------------------------------------
-!  Transfer soil parameters
-! ----------------------------------------------------------------------
-
-#ifndef SPATIAL_SOIL
-    parameters%BEXP   = BEXP_TABLE   (SOILTYPE)
-    parameters%DKSAT  = DKSAT_TABLE  (SOILTYPE)
-    parameters%DWSAT  = DWSAT_TABLE  (SOILTYPE)
-    parameters%F1     = F1_TABLE     (SOILTYPE)
-    parameters%PSISAT = PSISAT_TABLE (SOILTYPE)
-    parameters%QUARTZ = QUARTZ_TABLE (SOILTYPE)
-    parameters%SMCDRY = SMCDRY_TABLE (SOILTYPE)
-    parameters%SMCMAX = SMCMAX_TABLE (SOILTYPE)
-    parameters%SMCREF = SMCREF_TABLE (SOILTYPE)
-    parameters%SMCWLT = SMCWLT_TABLE (SOILTYPE)
-    parameters%REFDK  = REFDK_TABLE
-    parameters%REFKDT = REFKDT_TABLE
-    parameters%SLOPE  = SLOPE_TABLE(SLOPETYPE)
-    parameters%CWPVT  =  CWPVT_TABLE(VEGTYPE)       !empirical canopy wind parameter
-    parameters%VCMX25 = VCMX25_TABLE(VEGTYPE)       !maximum rate of carboxylation at 25c (umol co2/m**2/s)
-    parameters%MFSNO  =  MFSNO_TABLE(VEGTYPE)       !snowmelt m parameter ()
-    parameters%HVT    =    HVT_TABLE(VEGTYPE)       !top of canopy (m)
-    parameters%MP     =     MP_TABLE(VEGTYPE)       !slope of conductance-to-photosynthesis relationship
-    parameters%RSURF_EXP  =   RSURF_EXP_TABLE
-    parameters%AXAJ = AXAJ_TABLE(SOILTYPE)
-    parameters%BXAJ = BXAJ_TABLE(SOILTYPE)
-    parameters%XXAJ = XXAJ_TABLE(SOILTYPE)
-    IF (parameters%URBAN_FLAG) THEN
-      parameters%IMPERV = IMPERV_URBAN_TABLE
-    ELSE
-      parameters%IMPERV = 0.0
-    ENDIF
-    parameters%SSI    = SSI_TABLE
-    parameters%SNOW_RET_FAC = SNOW_RET_FAC_TABLE
-    parameters%TAU0   = TAU0_TABLE
-    parameters%RSURF_SNOW = RSURF_SNOW_TABLE
-    parameters%SCAMAX = SCAMAX_TABLE
-#endif
-! ----------------------------------------------------------------------
-! Transfer GENPARM parameters
-! ----------------------------------------------------------------------
-    parameters%CSOIL  = CSOIL_TABLE
-    parameters%ZBOT   = ZBOT_TABLE
-    parameters%CZIL   = CZIL_TABLE
-
-    FRZK   = FRZK_TABLE
-    parameters%KDT    = parameters%REFKDT * parameters%DKSAT(1) / parameters%REFDK
-
-    IF(parameters%URBAN_FLAG)THEN  ! Hardcoding some urban parameters for soil
-       if (iopt_imperv .eq. 9) then
-         parameters%SMCMAX = 0.45
-         parameters%SMCREF = 0.42
-         parameters%SMCWLT = 0.40
-         parameters%SMCDRY = 0.40
-       endif
-       parameters%CSOIL  = 3.E6
-    ENDIF
-
-! adjust FRZK parameter to actual soil type: FRZK * FRZFACT
-
-    IF(SOILTYPE /= 14) then
-      FRZFACT = (parameters%SMCMAX(1) / parameters%SMCREF(1)) * (0.412 / 0.468)
-      parameters%FRZX = FRZK * FRZFACT
-    END IF
-
- END SUBROUTINE TRANSFER_MP_PARAMETERS
-
-SUBROUTINE PEDOTRANSFER_SR2006(nsoil,sand,clay,orgm,parameters)
-
-  use module_sf_noahmplsm
-  use noahmp_tables
-
-  implicit none
-
-  integer,                    intent(in   ) :: nsoil     ! number of soil layers
-  real, dimension( 1:nsoil ), intent(inout) :: sand
-  real, dimension( 1:nsoil ), intent(inout) :: clay
-  real, dimension( 1:nsoil ), intent(inout) :: orgm
-
-  real, dimension( 1:nsoil ) :: theta_1500t
-  real, dimension( 1:nsoil ) :: theta_1500
-  real, dimension( 1:nsoil ) :: theta_33t
-  real, dimension( 1:nsoil ) :: theta_33
-  real, dimension( 1:nsoil ) :: theta_s33t
-  real, dimension( 1:nsoil ) :: theta_s33
-  real, dimension( 1:nsoil ) :: psi_et
-  real, dimension( 1:nsoil ) :: psi_e
-
-  type(noahmp_parameters), intent(inout) :: parameters
-  integer :: k
-
-  do k = 1,4
-    if(sand(k) <= 0 .or. clay(k) <= 0) then
-      sand(k) = 0.41
-      clay(k) = 0.18
-    end if
-    if(orgm(k) <= 0 ) orgm(k) = 0.0
-  end do
-
-  theta_1500t =   sr2006_theta_1500t_a*sand       &
-                + sr2006_theta_1500t_b*clay       &
-                + sr2006_theta_1500t_c*orgm       &
-                + sr2006_theta_1500t_d*sand*orgm  &
-                + sr2006_theta_1500t_e*clay*orgm  &
-                + sr2006_theta_1500t_f*sand*clay  &
-                + sr2006_theta_1500t_g
-
-  theta_1500  =   theta_1500t                      &
-                + sr2006_theta_1500_a*theta_1500t  &
-                + sr2006_theta_1500_b
-
-  theta_33t   =   sr2006_theta_33t_a*sand       &
-                + sr2006_theta_33t_b*clay       &
-                + sr2006_theta_33t_c*orgm       &
-                + sr2006_theta_33t_d*sand*orgm  &
-                + sr2006_theta_33t_e*clay*orgm  &
-                + sr2006_theta_33t_f*sand*clay  &
-                + sr2006_theta_33t_g
-
-  theta_33    =   theta_33t                              &
-                + sr2006_theta_33_a*theta_33t*theta_33t  &
-                + sr2006_theta_33_b*theta_33t            &
-                + sr2006_theta_33_c
-
-  theta_s33t  =   sr2006_theta_s33t_a*sand      &
-                + sr2006_theta_s33t_b*clay      &
-                + sr2006_theta_s33t_c*orgm      &
-                + sr2006_theta_s33t_d*sand*orgm &
-                + sr2006_theta_s33t_e*clay*orgm &
-                + sr2006_theta_s33t_f*sand*clay &
-                + sr2006_theta_s33t_g
-
-  theta_s33   = theta_s33t                       &
-                + sr2006_theta_s33_a*theta_s33t  &
-                + sr2006_theta_s33_b
-
-  psi_et      =   sr2006_psi_et_a*sand           &
-                + sr2006_psi_et_b*clay           &
-                + sr2006_psi_et_c*theta_s33      &
-                + sr2006_psi_et_d*sand*theta_s33 &
-                + sr2006_psi_et_e*clay*theta_s33 &
-                + sr2006_psi_et_f*sand*clay      &
-                + sr2006_psi_et_g
-
-  psi_e       =   psi_et                        &
-                + sr2006_psi_e_a*psi_et*psi_et  &
-                + sr2006_psi_e_b*psi_et         &
-                + sr2006_psi_e_c
-
-  parameters%smcwlt = theta_1500
-  parameters%smcref = theta_33
-  parameters%smcmax =   theta_33    &
-                      + theta_s33            &
-                      + sr2006_smcmax_a*sand &
-                      + sr2006_smcmax_b
-
-  parameters%bexp   = 3.816712826 / (log(theta_33) - log(theta_1500) )
-  parameters%psisat = psi_e
-  parameters%dksat  = 1930.0 * (parameters%smcmax - theta_33) ** (3.0 - 1.0/parameters%bexp)
-  parameters%quartz = sand
-
-! Units conversion
-
-  parameters%psisat = max(0.1,parameters%psisat)     ! arbitrarily impose a limit of 0.1kpa
-  parameters%psisat = 0.101997 * parameters%psisat   ! convert kpa to m
-  parameters%dksat  = parameters%dksat / 3600000.0   ! convert mm/h to m/s
-  parameters%dwsat  = parameters%dksat * parameters%psisat *parameters%bexp / parameters%smcmax  ! units should be m*m/s
-  parameters%smcdry = parameters%smcwlt
-
-! Introducing somewhat arbitrary limits (based on SOILPARM) to prevent bad things
-
-  parameters%smcmax = max(0.32 ,min(parameters%smcmax,             0.50 ))
-  parameters%smcref = max(0.17 ,min(parameters%smcref,parameters%smcmax ))
-  parameters%smcwlt = max(0.01 ,min(parameters%smcwlt,parameters%smcref ))
-  parameters%smcdry = max(0.01 ,min(parameters%smcdry,parameters%smcref ))
-  parameters%bexp   = max(2.50 ,min(parameters%bexp,               12.0 ))
-  parameters%psisat = max(0.03 ,min(parameters%psisat,             1.00 ))
-  parameters%dksat  = max(5.e-7,min(parameters%dksat,              1.e-5))
-  parameters%dwsat  = max(1.e-6,min(parameters%dwsat,              3.e-5))
-  parameters%quartz = max(0.05 ,min(parameters%quartz,             0.95 ))
-
- END SUBROUTINE PEDOTRANSFER_SR2006
-
   SUBROUTINE NOAHMP_INIT ( MMINLU, SNOW , SNOWH , CANWAT , ISLTYP ,   IVGTYP, &
        TSLB , SMOIS , SH2O , DZS , FNDSOILW , FNDSNOWH ,             &
        TSK, isnowxy , tvxy     ,tgxy     ,canicexy ,         TMN,     XICE,   &
@@ -2552,8 +2163,6 @@ SUBROUTINE PEDOTRANSFER_SR2006(nsoil,sand,clay,orgm,parameters)
        smoiseq  ,smcwtdxy ,rechxy   ,deeprechxy, areaxy, dx, dy, msftx, msfty,&     ! Optional groundwater
        wtddt    ,stepwtd  ,dt       ,qrfsxy     ,qspringsxy  , qslatxy    ,  &      ! Optional groundwater
        fdepthxy ,ht     ,riverbedxy ,eqzwt     ,rivercondxy ,pexpxy  ,rechclim )    ! Optional groundwater
-
-  USE NOAHMP_TABLES
 
   IMPLICIT NONE
 
@@ -2670,12 +2279,8 @@ SUBROUTINE PEDOTRANSFER_SR2006(nsoil,sand,clay,orgm,parameters)
 
     saved_landuse = MMINLU
 
-    call read_mp_veg_parameters(trim(MMINLU))
-    call read_mp_soil_parameters()
-    call read_mp_rad_parameters()
-    call read_mp_global_parameters()
-    if(iopt_crop == 1) call read_mp_crop_parameters()
-    if(iopt_pedo == 1) call read_mp_optional_parameters()
+    ! Parameters come from NoahmpTable.TBL, read into the bridge's NoahmpIO
+    CALL INIT_NOAHMPIO_BRIDGE(NSOIL)
 
     IF( .NOT. restart ) THEN
 
@@ -2725,7 +2330,7 @@ SUBROUTINE PEDOTRANSFER_SR2006(nsoil,sand,clay,orgm,parameters)
 
        DO J = jts , jtf
           DO I = its , itf
-	    IF(IVGTYP(I,J)==ISICE_TABLE .AND. XICE(I,J) <= 0.0) THEN
+	    IF(IVGTYP(I,J)==NoahmpIO_sub%ISICE_TABLE .AND. XICE(I,J) <= 0.0) THEN
               DO NS=1, NSOIL
 	        SMOIS(I,NS,J) = 1.0                     ! glacier starts all frozen
 	        SH2O(I,NS,J) = 0.0
@@ -2736,9 +2341,9 @@ SUBROUTINE PEDOTRANSFER_SR2006(nsoil,sand,clay,orgm,parameters)
                 SNOWH(I,J)=SNOW(I,J)*0.01               ! SNOW in mm and SNOWH in m
 	    ELSE
 
-              BEXP   =   BEXP_TABLE(ISLTYP(I,J))
-              SMCMAX = SMCMAX_TABLE(ISLTYP(I,J))
-              PSISAT = PSISAT_TABLE(ISLTYP(I,J))
+              BEXP   =   NoahmpIO_sub%BEXP_TABLE(ISLTYP(I,J))
+              SMCMAX = NoahmpIO_sub%SMCMAX_TABLE(ISLTYP(I,J))
+              PSISAT = NoahmpIO_sub%PSISAT_TABLE(ISLTYP(I,J))
 
               DO NS=1, NSOIL
 	        IF ( SMOIS(I,NS,J) > SMCMAX )  SMOIS(I,NS,J) = SMCMAX
@@ -2804,8 +2409,8 @@ SUBROUTINE PEDOTRANSFER_SR2006(nsoil,sand,clay,orgm,parameters)
                    areaxy     (I,J) = (DX * DY) / ( MSFTX(I,J) * MSFTY(I,J) )
              endif
 
-           IF(IVGTYP(I,J) == ISBARREN_TABLE .OR. IVGTYP(I,J) == ISICE_TABLE .OR. &
-	      IVGTYP(I,J) == ISURBAN_TABLE  .OR. IVGTYP(I,J) == ISWATER_TABLE ) THEN
+           IF(IVGTYP(I,J) == NoahmpIO_sub%ISBARREN_TABLE .OR. IVGTYP(I,J) == NoahmpIO_sub%ISICE_TABLE .OR. &
+	      IVGTYP(I,J) == NoahmpIO_sub%ISURBAN_TABLE  .OR. IVGTYP(I,J) == NoahmpIO_sub%ISWATER_TABLE ) THEN
 
 	     lai        (I,J) = 0.0
              xsaixy     (I,J) = 0.0
@@ -2820,7 +2425,7 @@ SUBROUTINE PEDOTRANSFER_SR2006(nsoil,sand,clay,orgm,parameters)
 
 	     lai        (I,J) = max(lai(i,j),0.05)             ! at least start with 0.05 for arbitrary initialization (v3.7)
              xsaixy     (I,J) = max(0.1*lai(I,J),0.05)         ! MB: arbitrarily initialize SAI using input LAI (v3.7)
-             masslai = 1000. / max(SLA_TABLE(IVGTYP(I,J)),1.0) ! conversion from lai to mass  (v3.7)
+             masslai = 1000. / max(NoahmpIO_sub%SLA_TABLE(IVGTYP(I,J)),1.0) ! conversion from lai to mass  (v3.7)
              lfmassxy   (I,J) = lai(i,j)*masslai               ! use LAI to initialize (v3.7)
              masssai = 1000. / 3.0                             ! conversion from lai to mass (v3.7)
              stmassxy   (I,J) = xsaixy(i,j)*masssai            ! use SAI to initialize (v3.7)
@@ -3008,10 +2613,6 @@ SUBROUTINE PEDOTRANSFER_SR2006(nsoil,sand,clay,orgm,parameters)
             &            ids,ide, jds,jde, kds,kde,                    &
             &            ims,ime, jms,jme, kms,kme,                    &
             &            its,ite, jts,jte, kts,kte                     )
-
-
-  USE NOAHMP_TABLES, ONLY : BEXP_TABLE,SMCMAX_TABLE,PSISAT_TABLE,SMCWLT_TABLE,DWSAT_TABLE,DKSAT_TABLE, &
-                                ISURBAN_TABLE, ISICE_TABLE ,ISWATER_TABLE
 #ifdef MPP_LAND
   USE module_mpp_land, ONLY : mpp_land_max_int1
 #endif
@@ -3055,7 +2656,7 @@ SUBROUTINE PEDOTRANSFER_SR2006(nsoil,sand,clay,orgm,parameters)
        itf=min0(ite,ide-1)
        jtf=min0(jte,jde-1)
 
-    WHERE(IVGTYP.NE.ISWATER_TABLE.AND.IVGTYP.NE.ISICE_TABLE)
+    WHERE(IVGTYP.NE.NoahmpIO_sub%ISWATER_TABLE.AND.IVGTYP.NE.NoahmpIO_sub%ISICE_TABLE)
          LANDMASK=1
     ELSEWHERE
          LANDMASK=-1
@@ -3170,16 +2771,16 @@ SUBROUTINE PEDOTRANSFER_SR2006(nsoil,sand,clay,orgm,parameters)
 
        DO J = jts,jtf
           DO I = its,itf
-             BEXP   =   BEXP_TABLE(ISLTYP(I,J))
-             SMCMAX = SMCMAX_TABLE(ISLTYP(I,J))
-             SMCWLT = SMCWLT_TABLE(ISLTYP(I,J))
-             IF(IVGTYP(I,J)==ISURBAN_TABLE)THEN
+             BEXP   =   NoahmpIO_sub%BEXP_TABLE(ISLTYP(I,J))
+             SMCMAX = NoahmpIO_sub%SMCMAX_TABLE(ISLTYP(I,J))
+             SMCWLT = NoahmpIO_sub%SMCWLT_TABLE(ISLTYP(I,J))
+             IF(IVGTYP(I,J)==NoahmpIO_sub%ISURBAN_TABLE)THEN
                  SMCMAX = 0.45
                  SMCWLT = 0.40
              ENDIF
-             DWSAT  =   DWSAT_TABLE(ISLTYP(I,J))
-             DKSAT  =   DKSAT_TABLE(ISLTYP(I,J))
-             PSISAT = -PSISAT_TABLE(ISLTYP(I,J))
+             DWSAT  =   NoahmpIO_sub%DWSAT_TABLE(ISLTYP(I,J))
+             DKSAT  =   NoahmpIO_sub%DKSAT_TABLE(ISLTYP(I,J))
+             PSISAT = -NoahmpIO_sub%PSISAT_TABLE(ISLTYP(I,J))
            IF ( ( BEXP > 0.0 ) .AND. ( smcmax > 0.0 ) .AND. ( -psisat > 0.0 ) ) THEN
              !initialize equilibrium soil moisture for water table diagnostic
                     CALL EQSMOISTURE(NSOIL ,  ZSOIL , SMCMAX , SMCWLT ,DWSAT, DKSAT  ,BEXP  , & !in
