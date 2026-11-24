@@ -415,6 +415,9 @@ CONTAINS
            allocate( rt_domain(did)%accBucket(      1) )
            allocate( rt_domain(did)%qSfcLatRunoff(  nsizes) )
            allocate( rt_domain(did)%qBucket(        nsizes) )
+           ! zero before the first routing step, which the time-zero output precedes
+           rt_domain(did)%qSfcLatRunoff   = zeroFlt
+           rt_domain(did)%qBucket         = zeroFlt
         endif
 
         if(nlst(did)%output_channelBucket_influx .eq. 1 .or. &
