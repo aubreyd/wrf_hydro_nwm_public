@@ -135,6 +135,7 @@ CONTAINS
     USE WaterVarInTransferMod,   ONLY: WaterVarInTransfer
     USE BiochemVarInTransferMod, ONLY: BiochemVarInTransfer
     USE NoahmpMainMod,           ONLY: NoahmpMain
+    USE NoahmpMainGlacierMod,    ONLY: NoahmpMainGlacier
 
 !----------------------------------------------------------------
     IMPLICIT NONE
@@ -580,6 +581,8 @@ CONTAINS
     REAL, DIMENSION(:,:),   INTENT(INOUT), allocatable  :: VIS_ICEALB
 
     INTEGER                                             :: GLACINFOH,GLACR ! glacier info
+    LOGICAL                                             :: GLACIER_V5  ! land ice run with Noah-MP v5 NoahmpMainGlacier
+    LOGICAL                                             :: GLACIER_CELL ! land ice point (v5 glacier or Crocus glacier)
     CHARACTER(LEN=11)                                   :: HSNOWRES
     CHARACTER(LEN=3)                                    :: HIMPLICIT_WIND
     LOGICAL                                             :: OGLACIER
@@ -879,6 +882,7 @@ CONTAINS
       ! Reset GLACR and ICE at the start of every iteration
       GLACR = 0
       ICE   = 0
+      GLACIER_V5 = .false.
 
     IF (XICE(I,J) >= XICE_THRES) THEN
        ICE = 1                            ! Sea-ice point
@@ -1166,24 +1170,8 @@ CONTAINS
              ICE = -1                           ! Land-ice point
              if (crocus_opt /= 0) &
                   GLACR = 1
-             CALL NOAHMP_OPTIONS_GLACIER(IOPT_ALB  ,IOPT_SNF  ,IOPT_TBOT, IOPT_STC, IOPT_GLA )
-
              TBOT = MIN(TBOT,263.15)                      ! set deep temp to at most -10C
-             CALL NOAHMP_GLACIER(I,       J,    COSZ,   NSNOW,   NSOIL,      DT, & ! IN : Time/Space/Model-related
-                              T_ML,    P_ML,    U_ML,    V_ML,    Q_ML,    SWDN, & ! IN : Forcing
-                              PRCP,    LWDN,    TBOT,    Z_ML, FICEOLD,   ZSOIL, & ! IN : Forcing
-                              NoahmpIO_sub%SWEMAXGLA_TABLE,                              & ! IN : Forcing
-                             QSNOW, QRAIN, SNEQVO,  ALBOLD,   CM,   CH,   ISNOW, & ! IN/OUT :
-                               SWE,     SMC,   ZSNSO,  SNDPTH,   SNICE,   SNLIQ, & ! IN/OUT :
-                                TG,     STC,   SMH2O,   TAUSS,  QSFC1D,          & ! IN/OUT :
-                               FSA,     FSR,    FIRA,     FSH,    FGEV,   SSOIL, & ! OUT :
-                              TRAD,   ESOIL,   RUNSF,   RUNSB,     SAG,    SALB, & ! OUT :
-                             QSNBOT,PONDING,PONDING1,PONDING2,    T2MB,    Q2MB, & ! OUT :
-                             EMISSI,  FPICE,    CHB2 &                             ! OUT :
-#ifdef WRF_HYDRO
-                             , sfcheadrt(i,j)                                      &
-#endif
-                             )
+             GLACIER_V5 = .true.                ! Noah-MP v5 glacier (NoahmpMainGlacier) below
           ENDIF ! VEGTYP == NoahmpIO_sub%ISICE_TABLE
        ELSE IF (crocus_opt /= 0 .and. GLACINFOH == 1 .and. ZP_SNOWDZ(1,1) .gt. 0.0) THEN
           ICE = -1               ! Land-ice point
@@ -1311,92 +1299,21 @@ CONTAINS
             VEGTYP == NoahmpIO_sub%ISICE_TABLE) THEN ! all other glacier grid points
           ICE = -1
           GLACR= 1
-          CALL NOAHMP_OPTIONS_GLACIER(IOPT_ALB  ,IOPT_SNF  ,IOPT_TBOT, IOPT_STC, IOPT_GLA )
           TBOT = MIN(TBOT,263.15) ! set deep temp to at most -10C
-
-          CALL NOAHMP_GLACIER(     I,       J,    COSZ,   NSNOW,   NSOIL,      DT, & ! IN : Time/Space/Model-related
-               T_ML,    P_ML,    U_ML,    V_ML,    Q_ML,    SWDN,  & ! IN : Forcing
-               PRCP,    LWDN,    TBOT,    Z_ML, FICEOLD,   ZSOIL,  & ! IN : Forcing
-               NoahmpIO_sub%SWEMAXGLA_TABLE,                               &
-               QSNOW, QRAIN, SNEQVO,  ALBOLD,   CM,   CH,   ISNOW, & ! IN/OUT :
-               SWE,     SMC,   ZSNSO,  SNDPTH,   SNICE,   SNLIQ,   & ! IN/OUT :
-               TG,     STC,   SMH2O,   TAUSS,  QSFC1D,             & ! IN/OUT :
-               FSA,     FSR,    FIRA,     FSH,    FGEV,   SSOIL,   & ! OUT :
-               TRAD,   ESOIL,   RUNSF,   RUNSB,     SAG,    SALB,  & ! OUT :
-               QSNBOT,PONDING,PONDING1,PONDING2,    T2MB,    Q2MB, & ! OUT :
-               EMISSI,  FPICE,    CHB2                             & ! OUT :
-#ifdef WRF_HYDRO
-               , sfcheadrt(i,j)                                    &
-#endif
-               )
+          GLACIER_V5 = .true.     ! Noah-MP v5 glacier (NoahmpMainGlacier) below
        ENDIF
 
-       IF ((crocus_opt == 0 .and. VEGTYP == NoahmpIO_sub%ISICE_TABLE) .or. GLACR == 1) THEN
-         FSNO   = 1.0
-         TV     = undefined_value     ! Output from standard Noah-MP undefined for glacier points
-         TGB    = TG
-         CANICE = undefined_value
-         CANLIQ = undefined_value
-         EAH    = undefined_value
-         TAH    = undefined_value
-         FWET   = undefined_value
-         WSLAKE = undefined_value
-         ZWT    = undefined_value
-         WA     = undefined_value
-         WT     = undefined_value
-         LFMASS = undefined_value
-         RTMASS = undefined_value
-         STMASS = undefined_value
-         WOOD   = undefined_value
-         STBLCP = undefined_value
-         FASTCP = undefined_value
-         PLAI   = undefined_value
-         PSAI   = undefined_value
-         T2MV   = undefined_value
-         Q2MV   = undefined_value
-         NEE    = undefined_value
-         GPP    = undefined_value
-         NPP    = undefined_value
-         FVEGMP = 0.0
-         ECAN   = undefined_value
-         ETRAN  = undefined_value
-         APAR   = undefined_value
-         PSN    = undefined_value
-         SAV    = undefined_value
-         RSSUN  = undefined_value
-         RSSHA  = undefined_value
-         BGAP   = undefined_value
-         WGAP   = undefined_value
-         TGV    = undefined_value
-         CHV    = undefined_value
-         CHB    = CH
-         IRC    = undefined_value
-         IRG    = undefined_value
-         SHC    = undefined_value
-         SHG    = undefined_value
-         EVG    = undefined_value
-         GHV    = undefined_value
-         IRB    = FIRA
-         SHB    = FSH
-         EVB    = FGEV
-         GHB    = SSOIL
-         TR     = undefined_value
-         EVC    = undefined_value
-         CHLEAF = undefined_value
-         CHUC   = undefined_value
-         CHV2   = undefined_value
-         FCEV   = undefined_value
-         FCTR   = undefined_value
-         Z0WRF  = 0.002
-         QFX(I,J) = ESOIL
-         LH (I,J) = FGEV
-         ALBSND = undefined_value
-         ALBSNI = undefined_value
+       GLACIER_CELL = (crocus_opt == 0 .and. VEGTYP == NoahmpIO_sub%ISICE_TABLE) .or. GLACR == 1
 
+       ! Land ice points run Noah-MP v5's NoahmpMainGlacier through the column
+       ! call below, except Crocus glacier points with Crocus snow, whose
+       ! outputs come from SNOWCRO and the legacy NOAHMP_GLACIER call above.
+       IF (GLACIER_CELL .and. .not. GLACIER_V5) THEN
+         CONTINUE
       ELSE
-         ICE=0 ! Neither sea ice or land ice.
+         if (.not. GLACIER_V5) ICE=0 ! Neither sea ice or land ice.
 
-         if (crocus_opt /= 0 .and. GLACINFOH == 1) then
+         if (crocus_opt /= 0 .and. GLACINFOH == 1 .and. .not. GLACIER_V5) then
             IF (PLAI .lt. -1000) THEN
                PLAI = 0.5            ! trude test. Glacier points does not have a LAI value (-1e+36). Give LAI a value.
             endif
@@ -1778,7 +1695,11 @@ CONTAINS
          noahmp_col%energy%param%EmissivitySnow = 1.0
 #endif
 
-         call NoahmpMain(noahmp_col)
+         if (GLACIER_V5) then
+            call NoahmpMainGlacier(noahmp_col)
+         else
+            call NoahmpMain(noahmp_col)
+         endif
 
          ! ---- Extract outputs from noahmp_col ----
          ! Energy fluxes
@@ -1929,12 +1850,88 @@ CONTAINS
          GPP    = noahmp_col%biochem%flux%GrossPriProduction
          NPP    = noahmp_col%biochem%flux%NetPriProductionTot
          PSN    = noahmp_col%biochem%flux%PhotosynTotal
+
+         ! NoahmpMainGlacier leaves the runoff in mm/s (NoahmpMain converts it to
+         ! mm per soil timestep), and there is no tile drainage on glaciers
+         if (GLACIER_V5) then
+            RUNSF  = noahmp_col%water%flux%RunoffSurface
+            RUNSB  = noahmp_col%water%flux%RunoffSubsurface
+            QTLDRN = 0.0
+         endif
 ! ==================== End submodule call ====================
 
+         if (.not. GLACIER_V5) then
             QFX(I,J) = ECAN + ESOIL + ETRAN
             LH       (I,J)                = FCEV + FGEV + FCTR
+         endif
 
    ENDIF ! glacial split ends
+
+       ! Glacier point outputs: no vegetation or groundwater, bare-ground
+       ! fluxes are the surface fluxes
+       IF (GLACIER_CELL) THEN
+         FSNO   = 1.0
+         TV     = undefined_value     ! Output from standard Noah-MP undefined for glacier points
+         TGB    = TG
+         CANICE = undefined_value
+         CANLIQ = undefined_value
+         EAH    = undefined_value
+         TAH    = undefined_value
+         FWET   = undefined_value
+         WSLAKE = undefined_value
+         ZWT    = undefined_value
+         WA     = undefined_value
+         WT     = undefined_value
+         LFMASS = undefined_value
+         RTMASS = undefined_value
+         STMASS = undefined_value
+         WOOD   = undefined_value
+         STBLCP = undefined_value
+         FASTCP = undefined_value
+         PLAI   = undefined_value
+         PSAI   = undefined_value
+         T2MV   = undefined_value
+         Q2MV   = undefined_value
+         NEE    = undefined_value
+         GPP    = undefined_value
+         NPP    = undefined_value
+         FVEGMP = 0.0
+         ECAN   = undefined_value
+         ETRAN  = undefined_value
+         APAR   = undefined_value
+         PSN    = undefined_value
+         SAV    = undefined_value
+         RSSUN  = undefined_value
+         RSSHA  = undefined_value
+         BGAP   = undefined_value
+         WGAP   = undefined_value
+         TGV    = undefined_value
+         CHV    = undefined_value
+         CHB    = CH
+         IRC    = undefined_value
+         IRG    = undefined_value
+         SHC    = undefined_value
+         SHG    = undefined_value
+         EVG    = undefined_value
+         GHV    = undefined_value
+         IRB    = FIRA
+         SHB    = FSH
+         EVB    = FGEV
+         GHB    = SSOIL
+         TR     = undefined_value
+         EVC    = undefined_value
+         CHLEAF = undefined_value
+         CHUC   = undefined_value
+         CHV2   = undefined_value
+         FCEV   = undefined_value
+         FCTR   = undefined_value
+         Z0WRF  = 0.002
+         QFX(I,J) = ESOIL
+         LH (I,J) = FGEV
+         ALBSND = undefined_value
+         ALBSNI = undefined_value
+
+       ENDIF
 
 #ifdef WRF_HYDRO
 
