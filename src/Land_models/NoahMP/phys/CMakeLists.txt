@@ -2,7 +2,6 @@ add_subdirectory("surfex")
 
 add_library(noahmp_phys STATIC
         module_sf_noahmpdrv.F
-        module_sf_noahmp_glacier.F
 )
 
 target_link_libraries(noahmp_phys noahmp_submodule snowcro crocus_surfex)

@@ -23,8 +23,6 @@ OBJS := \
 	../IO_code/main_hrldas_driver.o \
 	../IO_code/module_hrldas_netcdf_io.o \
 	../phys/module_sf_noahmpdrv.o \
-	../phys/module_sf_noahmplsm.o \
-	../phys/module_sf_noahmp_glacier.o \
 	../Utility_routines/module_wrf_utilities.o \
 	../Utility_routines/module_model_constants.o \
 	../Utility_routines/module_date_utilities.o \

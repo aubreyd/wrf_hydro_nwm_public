@@ -120,7 +120,6 @@ CONTAINS
 #endif
                )
 !----------------------------------------------------------------
-    USE module_sf_noahmp_glacier
     USE module_snowcro
     USE MODD_SNOW_PAR, ONLY: XZ0SN, XZ0HSN
     USE NoahmpVarType
@@ -633,14 +632,9 @@ CONTAINS
     REAL, DIMENSION(1) :: ZP_QS        ! QSFC1D
     REAL, DIMENSION(1) :: ZP_Z0EFF     ! effective roughness
 
-    !     Added some temporary fields for using noahmp-glacier to calculate 2m variables
-    REAL, DIMENSION(-2:NSOIL) :: ZSNSOT ! snow layer depth [m]
-    REAL, DIMENSION(-2:0)     :: SNICET ! snow layer ice [mm]
-    REAL, DIMENSION(-2:0)     :: SNLIQT ! snow layer liquid water [mm]
-
-    REAL, DIMENSION(-2:NSOIL) :: ZSNSOTH ! snow layer depth [m]
-    REAL, DIMENSION(-2:0)     :: SNICEH  ! snow layer ice [mm]
-    REAL, DIMENSION(-2:NSOIL) :: ZSNSOH  ! snow layer depth [m]
+    !     Surface diagnostics at Crocus glacier points
+    REAL, PARAMETER :: SB_CROC = 5.67E-08  ! Stefan-Boltzmann constant [W/m2/K4], as in Noah-MP
+    REAL            :: F2M                 ! 2-m fraction of the log profile to the forcing level
 
     !     Added  fluxes:
     REAL,DIMENSION(1) :: ZP_FSA_CROCUS
@@ -649,9 +643,6 @@ CONTAINS
 
     LOGICAL      :: OSNOWDRIFT, OSNOWDRIFT_SUBLIM ! activate snowdrift, sublimation during drift
     LOGICAL      :: OSNOW_ABS_ZENITH ! activate parametrization of solar absorption for polar regions
-    REAL         :: SWEH
-    REAL         :: SNDPTHH
-    REAL         :: SNEQVOH
     CHARACTER(3) :: HSNOWMETAMO, HSNOWRAD
 
     REAL,   DIMENSION( 1:NSOIL)    :: liq_frac
@@ -1115,7 +1106,7 @@ CONTAINS
           ZP_VMOD(1)  =      ZP_PEW_B_COEF(1)
 
 
-          ! Added from module_sf_noahmp_glacier:
+          ! Rain/snow partition of the forcing for Crocus (as in Noah-MP):
           ! partition precipitation into rain and snow (from CANWATER)
           ! Jordan (1991)
           IF(IOPT_SNF == 1 .OR. IOPT_SNF == 4) THEN
@@ -1176,10 +1167,7 @@ CONTAINS
        ELSE IF (crocus_opt /= 0 .and. GLACINFOH == 1 .and. ZP_SNOWDZ(1,1) .gt. 0.0) THEN
           ICE = -1               ! Land-ice point
           GLACR= 1
-          CALL NOAHMP_OPTIONS_GLACIER(IOPT_ALB  ,IOPT_SNF  ,IOPT_TBOT, IOPT_STC, IOPT_GLA )
           TBOT = MIN(TBOT,263.15) ! set deep temp to at most -10C
-                                  ! send snow info from crocus to Noahmp_glacier to calc 2m temps etc
-                                  ! move NOAHMP_GLACIER to after CROCUS
                                   ! for temperatre glacier, set top soil temp to 272
           ZP_TG(1) = 272.0
           ! Why is this if block here? Not sure top condition would ever trigger
@@ -1209,49 +1197,35 @@ CONTAINS
                   ZFLOW_ICE, ZFLOW_SNOW,                                       &
                   I,J) !(OUT)
 
-             !  Call to NOAHM_GLACIER to after CROCUS to calculte 2m temp and other 2m variables.
-             !  But use snow info from CROCUS.
+             ! Crocus carries the snow and ice of this column. The Noah-MP
+             ! snow pack is kept empty, and the soil column is glacier ice
+             ! (SMC = 1, frozen), so a column that melts out hands a clean,
+             ! snow-free state to Noah-MP.
+             ISNOW  = 0
+             SWE    = 0.0
+             SNDPTH = 0.0
+             SNEQVO = 0.0
+             SNICE (-NSNOW+1:0) = 0.0
+             SNLIQ (-NSNOW+1:0) = 0.0
+             STC   (-NSNOW+1:0) = 0.0
+             ZSNSO (-NSNOW+1:0) = 0.0
+             ZSNSO (1:NSOIL)    = ZSOIL(1:NSOIL)
+             SMC   (1:NSOIL)    = 1.0
+             SMH2O (1:NSOIL)    = 0.0
+             ALBOLD = ZP_SNOWALB(1)
+             QSNOW  = ZP_SRSNOW(1)
+             QRAIN  = ZP_RRSNOW(1)
+             FPICE  = ZFPICE
 
-             ZSNSO(-NSNOW:0) = 0.0
-             ALBOLD= ZP_SNOWALB(1)
-             SNDPTHH = sum(ZP_SNOWDZ)
-             SNEQVOH= sum(PSNOWSWEXY(I,:,J))
-             SWEH = sum(ZP_SNOWDZ) ! duplicate of SNDPTHH?
-             ZSNSOTH(-1)=-SNDPTHH/2
-             zsnsoTH(0)=-SNDPTHH
-             ZSNSOTH(1)=-SNDPTHH-0.1
-             zSNSOTH(2)=ZSNSO(1)-0.3
-             zSNSOTH(3)=ZSNSO(2)-0.6
-             zSNSOTH(4)=ZSNSO(3)-1.0
-             STC(-NSNOW+3)=273.15
-             STC(-NSNOW+2)=(ZP_SNOWTEMP(1,1))
-             ISNOW=-NSNOW+1 ! (for glacier, always assume a snow layer)
-             SNICEH=sum(PSNOWDZXY(I,:,J))*1000./(NSNOW)
-             if (SNDPTHH .eq. 0) then
-                if(VEGTYP .eq. 24) then
-                   ISNOW=1
-                else
-                   ISNOW=0
-                endif
-             endif
-
-             CALL NOAHMP_GLACIER(     I,       J,    COSZ,   NSNOW,   NSOIL,      DT, & ! IN : Time/Space/Model-related
-                  T_ML,    P_ML,    U_ML,    V_ML,    Q_ML,    SWDN,   & ! IN : Forcing
-                  PRCP,    LWDN,    TBOT,    Z_ML, FICEOLD,   ZSOIL,   & ! IN : Forcing
-                  NoahmpIO_sub%SWEMAXGLA_TABLE                               , & ! IN : Forcing
-                  QSNOW, QRAIN, SNEQVOH,  ALBOLD,   CM,   CH,   ISNOW, & ! IN/OUT :
-!                 SWE,     SMC,   ZSNSO,  SNDPTH,   SNICE,   SNLIQ,    & ! IN/OUT :
-                  SWEH,     SMC,   ZSNSOTH,  SNDPTHH,   SNICEH,   SNLIQ, & ! IN/OUT :
-                  TG,     STC,   SMH2O,   TAUSS,  QSFC1D,              & ! IN/OUT :
-                  FSA,     FSR,    FIRA,     FSH,    FGEV,   SSOIL,    & ! OUT :
-                  TRAD,   ESOIL,   RUNSF,   RUNSB,     SAG,    SALB,   & ! OUT :
-                  QSNBOT,PONDING,PONDING1,PONDING2,    T2MB,    Q2MB,  & ! OUT :
-                  EMISSI,  FPICE,    CHB2                              & ! OUT :
-#ifdef WRF_HYDRO
-                  , sfcheadrt(i,j)                                     &
-#endif
-             )
-
+             ! Surface diagnostics from the Crocus surface state and fluxes
+             EMISSI = ZP_EMISNOW(1)
+             QSFC1D = ZP_QS(1)
+             CH     = ZP_CHSNOW(1) * ZP_VMOD(1)   ! Crocus drag coefficients -> m/s
+             CM     = ZP_CDSNOW(1) * ZP_VMOD(1)
+             SALB   = ZP_SNOWALB(1)
+             CHB2   = undefined_value
+             QSNBOT = 0.0                         ! melt is in ZP_THRUFAL and FLOW_ICE/FLOW_SNOW
+             PONDING = 0.0; PONDING1 = 0.0; PONDING2 = 0.0
 
              RUNSF=ZP_THRUFAL(1)
              RUNSB=0.            ! assume that there are no subsurface runoff under the glacier.
@@ -1259,7 +1233,6 @@ CONTAINS
              RUNSF=ZP_THRUFAL(1)+sfcheadrt(i,j)/DT
 #endif
 
-             SNLIQ = 0
              FOO1 = MAX((ZP_LEL3L+ZP_LES3L)/2.8440E06,0.)
              FOO2 = ABS(MIN((ZP_LEL3L+ZP_LES3L)/2.8440E06,0.))
 
@@ -1273,9 +1246,26 @@ CONTAINS
 
              TG=ZP_SNOWTEMP(1,1)
              STC   (      1:NSOIL)=273.16
+             SAG = FSA
+
+             ! Radiative temperature from the emitted longwave, as in Noah-MP
+             IF (FIRA + EMISSI*LWDN > 0.0 .and. EMISSI > 0.0) THEN
+                TRAD = ((FIRA + EMISSI*LWDN) / (EMISSI*SB_CROC))**0.25
+             ELSE
+                TRAD = TG
+             ENDIF
+
+             ! 2-m temperature and humidity: neutral log profile between the
+             ! Crocus surface (TG, QSFC) and the forcing level
+             IF (Z_ML > 2.0) THEN
+                F2M = LOG((2.0 + XZ0HSN)/XZ0HSN) / LOG((Z_ML + XZ0HSN)/XZ0HSN)
+             ELSE
+                F2M = 1.0
+             ENDIF
+             T2MB = TG     + (T_ML - TG)     * F2M
+             Q2MB = QSFC1D + (Q_ML - QSFC1D) * F2M
 
              ! If a crocus glacier cell has melted out, need to reset so NoahMP can take over.
-             ! Note that NOAHMP_GLACIER call above updates SNDPTHH, so we are checking ZP_SNOWDZ instead.
              ! Also note that Crocus can generate VERY small negative ZP_SNOWDZ, so we use a <= test.
              ! The negative outputs should probably be caught and fixed in Crocus.
              if (ZP_SNOWDZ(1,1) .le. 0.0) then
@@ -1307,7 +1297,7 @@ CONTAINS
 
        ! Land ice points run Noah-MP v5's NoahmpMainGlacier through the column
        ! call below, except Crocus glacier points with Crocus snow, whose
-       ! outputs come from SNOWCRO and the legacy NOAHMP_GLACIER call above.
+       ! outputs come from SNOWCRO above.
        IF (GLACIER_CELL .and. .not. GLACIER_V5) THEN
          CONTINUE
       ELSE
