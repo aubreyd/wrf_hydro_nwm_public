@@ -1252,10 +1252,14 @@ description in the namelist which precedes the option.
                     ! capacity. Option 2 converts the water above field capacity into
                     ! an equivalent saturated thickness, so the water table changes
                     ! smoothly with storage. The water table sets the transmissivity
-                    ! and, with subrt_gradient = 2, the hydraulic gradient. Option 2
-                    ! generally gives deeper water tables and lower lateral flow than
-                    ! option 1, so parameters calibrated with option 1 (e.g. LKSATFAC)
-                    ! may need adjustment.
+                    ! and, with subrt_gradient = 2, the hydraulic gradient. With option
+                    ! 1, lateral Ksat is also scaled by the wetness of the bottom soil
+                    ! layer (0 at field capacity, 1 at saturation) to taper flow as the
+                    ! soil drains; option 2 does not apply that scaling, since the
+                    ! continuous water table already accounts for it. Option 2 gives
+                    ! deeper water tables than option 1, and lateral flow differs, so
+                    ! parameters calibrated with option 1 (e.g. LKSATFAC) may need
+                    ! adjustment.
 
    ! Specify the source of the soil moisture limits used on the routing grid:
    ! 1=2-D routing table 2=Per-layer land model values when available

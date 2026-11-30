@@ -690,8 +690,12 @@ where the sum is over the saturated layers, `\theta` is the soil moisture,
 `\Delta z_{k}` is the layer thickness. The water table then changes smoothly
 with storage. With ``subrt_wtable = 1`` (the method used prior to this option),
 the water table depth is the depth of the top of the highest (i.e. nearest to
-the surface) saturated layer, so it changes in steps of a full layer thickness.
-In both cases, lateral inflow is added to the saturated layers from the bottom
+the surface) saturated layer, so it changes in steps of a full layer thickness;
+in that case the lateral saturated hydraulic conductivity is additionally scaled
+by the wetness of the bottom soil layer, from 0 at field capacity to 1 at
+saturation, so that lateral flow tapers off as the soil drains. That scaling is
+not applied with the continuous water table, whose saturated thickness already
+decreases as the soil drains. In both cases, lateral inflow is added to the saturated layers from the bottom
 up, and any residual is passed to the surface as infiltration excess. This
 computational structure requires accounting steps to be performed prior to
 calculating `Q_{net}`.

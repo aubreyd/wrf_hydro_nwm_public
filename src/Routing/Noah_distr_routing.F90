@@ -875,7 +875,7 @@ subroutine disaggregateDomain_drv(did)
                             RT_DOMAIN(did)%subsurface%properties%sldpth, &
                             RT_DOMAIN(did)%soiltypRT, RT_DOMAIN(did)%soiltyp, &
                             rt_domain(did)%ELRT, RT_DOMAIN(did)%iswater, &
-                            rt_domain(did)%IMPERVFRAC, nlst(did)%imperv_adj, &
+                            rt_domain(did)%IMPERVFRAC, nlst(did)%imperv_adj, nlst(did)%subrt_wtable, &
                             rt_domain(did)%soilprops_lsm, rt_domain(did)%SMCMAX_LSM, &
                             rt_domain(did)%SMCREF_LSM, rt_domain(did)%SMCWLT_LSM)
 end subroutine disaggregateDomain_drv
@@ -902,7 +902,7 @@ subroutine disaggregateDomain(IX, JX, NSOIL, IXRT, JXRT, AGGFACTRT, &
                               LKSATFAC, CH_NETRT, SH2OWGT, SMCREFRT, INFXSUBRT, SMCMAXRT, &
                               SMCWLTRT, SMCRT, LAKE_MSKRT, LKSATRT, NEXPRT, MFDEXPRT, &
                               SLDPTH, soiltypRT, soiltyp, elrt, iswater, impervfrac, imperv_adj, &
-                              soilpropsLSM, SMCMAX_LSM, SMCREF_LSM, SMCWLT_LSM)
+                              subrt_wtable, soilpropsLSM, SMCMAX_LSM, SMCREF_LSM, SMCWLT_LSM)
 #ifdef MPP_LAND
    use module_mpp_land, only: left_id,down_id,right_id, &
                               up_id,mpp_land_com_real, my_id, io_id, numprocs, &
@@ -928,6 +928,8 @@ subroutine disaggregateDomain(IX, JX, NSOIL, IXRT, JXRT, AGGFACTRT, &
    real, intent(in),  dimension(IX,JX)           :: SMCMAX1 ! coarse grid porosity
    real, intent(in),  dimension(IX,JX)           :: SMCREF1 ! coarse grid field capacity
    real, intent(in),  dimension(IX,JX)           :: SMCWLT1 ! coarse grid wilting point
+   integer, intent(in)                           :: subrt_wtable
+                                                    ! water table option (1 = layer-based, 2 = continuous)
    logical, intent(in)                           :: soilpropsLSM
                                                     ! use per-layer LSM limits below instead of SMC*1
    real, intent(in),  dimension(IX,JX,NSOIL)     :: SMCMAX_LSM ! per-layer porosity from LSM
@@ -1173,10 +1175,18 @@ subroutine disaggregateDomain(IX, JX, NSOIL, IXRT, JXRT, AGGFACTRT, &
                ! range of conditions between smcmax and smcref. The DHSVM lateral routing
                ! scheme assumes saturated conditions (and therfore ksat), but we are extending
                ! that slightly to route water up until smcref.
-               smScaleFact = (SMCRT(IXXRT,JYYRT,NSOIL) - SMCREFRT(IXXRT,JYYRT,NSOIL)) / &
-                                (SMCMAXRT(IXXRT,JYYRT,NSOIL) - SMCREFRT(IXXRT,JYYRT, NSOIL))
-               smScaleFact = max(0., smScaleFact) !becomes 0 if less than SMCREF
-               smScaleFact = min(1., smScaleFact) !make sure scale factor doesn't go over 1
+               ! With the continuous water table (subrt_wtable = 2), the saturated thickness
+               ! (1 - z/D) already decreases as water drains toward SMCREF, so this bottom-layer
+               ! scaling is not applied (it would double-count the drainage, and would shut off
+               ! lateral flow when upper layers are saturated but the bottom layer is not).
+               if (subrt_wtable .eq. 2) then
+                  smScaleFact = 1.0
+               else
+                  smScaleFact = (SMCRT(IXXRT,JYYRT,NSOIL) - SMCREFRT(IXXRT,JYYRT,NSOIL)) / &
+                                   (SMCMAXRT(IXXRT,JYYRT,NSOIL) - SMCREFRT(IXXRT,JYYRT, NSOIL))
+                  smScaleFact = max(0., smScaleFact) !becomes 0 if less than SMCREF
+                  smScaleFact = min(1., smScaleFact) !make sure scale factor doesn't go over 1
+               endif
                LKSATRT(IXXRT,JYYRT) = LKSAT(I,J) * LKSATFAC(IXXRT,JYYRT) * smScaleFact
 
                ! n exponent for subsurface routing
