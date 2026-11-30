@@ -1327,22 +1327,6 @@ module module_NoahMP_hrldas_driver
     STEPWTD = max(nint(WTDDT*60./DTBL), 1)
     WTDDT   = STEPWTD*DTBL/60.
 
-#ifdef WRF_HYDRO
-    ! MMF groundwater discharge (QRF) is handed to the baseflow bucket through
-    ! soldrain (see land_driver_exe); only the pass-through bucket sends it to
-    ! the channels unchanged.
-    if (nlst(did)%GWBASESWCRT /= 2) then
-#ifdef MPP_LAND
-       if (my_id == IO_id) then
-#endif
-       write(*,'(" ***** WARNING: RUNOFF_OPTION = 5 (MMF) with GWBASESWCRT = ", I0, &
-                 "; use GWBASESWCRT = 2 (pass-through) to route MMF baseflow (QRF) to channels unchanged.")') &
-             nlst(did)%GWBASESWCRT
-#ifdef MPP_LAND
-       endif
-#endif
-    endif
-#endif
   end if
 
 !----------------------------------------------------------------------
@@ -1677,6 +1661,22 @@ module module_NoahMP_hrldas_driver
       call HYDRO_stop('TDRAINRT = 1 in hydro.namelist requires TILE_DRAINAGE_OPTION > 0 in namelist.hrldas')
    if (noah_lsm%tile_drainage_option == 2 .and. nlst(did)%SUBRTSWCRT /= 1) &
       call HYDRO_stop('TILE_DRAINAGE_OPTION = 2 (Hooghoudt) requires subsurface routing (SUBRTSWCRT = 1) for the water table depth')
+
+   ! MMF groundwater discharge (QRF) is handed to the baseflow bucket through
+   ! soldrain (see land_driver_exe); only the pass-through bucket sends it to
+   ! the channels unchanged. GWBASESWCRT comes from hydro.namelist, so this
+   ! check must follow HYDRO_ini.
+   if (noah_lsm%runoff_option == 5 .and. nlst(did)%GWBASESWCRT /= 2) then
+#ifdef MPP_LAND
+      if (my_id == IO_id) then
+#endif
+      write(*,'(" ***** WARNING: RUNOFF_OPTION = 5 (MMF) with GWBASESWCRT = ", I0, &
+                "; use GWBASESWCRT = 2 (pass-through) to route MMF baseflow (QRF) to channels unchanged.")') &
+            nlst(did)%GWBASESWCRT
+#ifdef MPP_LAND
+      endif
+#endif
+   endif
 
 call get_iocflag(1, io_config_outputs)
 call get_rstrt_swc(1, reset_flag)
