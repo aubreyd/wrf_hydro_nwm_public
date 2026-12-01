@@ -1,3 +1,3 @@
 [submodule "src/Land_models/NoahMP/noahmp"]
 	path = src/Land_models/NoahMP/noahmp
-	url = https://github.com/NCAR/noahmp.git
+	url = https://github.com/aubreyd/noahmp.git
