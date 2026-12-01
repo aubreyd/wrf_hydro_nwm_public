@@ -1214,11 +1214,68 @@ description in the namelist which precedes the option.
    OVRTSWCRT = 1 !<-- Turn on/off overland routing module.
 
    ! Specify overland flow routing option:
-   ! 1=Seepest Descent (D8) 2=CASC2D (not active)
-   ! NOTE: Currently subsurface flow is only steepest descent
-   rt_option = 1 !<-- For both terrain routing modules, specify whether flow should follow the
-                 ! steepest path (option 1) or multi-directional (option 2).
-                 ! Option 2 is currently unsupported.
+   ! 1=Steepest Descent (D8) 2=CASC2D (not active)
+   ovrt_option = 1 !<-- For overland routing, specify whether flow should follow the
+                   ! steepest path (option 1) or multi-directional (option 2).
+                   ! Option 2 is currently unsupported. This option was previously
+                   ! named rt_option; rt_option is deprecated but still accepted.
+
+   ! Specify subsurface flow routing option (used when SUBRTSWCRT = 1):
+   ! 1=Steepest Descent (D8) single direction, 2=2-D (flow across N, E, S, W cell faces),
+   ! 3=Multi-direction D8
+   subrt_option = 1 !<-- Option 1 sends all lateral flow from a cell to its steepest
+                    ! downslope neighbor. Option 2 computes flow across each of the
+                    ! four cell faces, using the upwind cell's transmissivity. Option 3
+                    ! computes the same total outflow as option 1 and splits it among
+                    ! all downslope neighbors (of 8) in proportion to slope**MFDEXP,
+                    ! where MFDEXP is read from HYDROTBL_F (default 4 if absent).
+                    ! Independent of ovrt_option.
+
+   ! Specify subsurface hydraulic gradient (used when SUBRTSWCRT = 1):
+   ! 1=Terrain slope (kinematic) 2=Water table
+   subrt_gradient = 1 !<-- Option 1 uses the terrain slope as the hydraulic gradient, so
+                      ! flow directions are fixed by the terrain. Option 2 uses the
+                      ! terrain slope adjusted by the water-table-depth gradient, with
+                      ! directions re-evaluated each timestep. With the layer-based water
+                      ! table (subrt_wtable = 1), option 2 can oscillate in low-relief
+                      ! areas or with high lateral conductivity (LKSATFAC). Option 2 is
+                      ! not recommended with subrt_option = 1 (D8): sending all of a
+                      ! cell's flow to its single steepest neighbor can alternate between
+                      ! nearly equal neighbors each timestep, even with the continuous
+                      ! water table. Applies to both subrt_option values.
+
+   ! Specify how the subsurface water table depth is computed (used when SUBRTSWCRT = 1):
+   ! 1=Top of highest saturated layer 2=Continuous from storage
+   subrt_wtable = 2 !<-- Option 1 places the water table at the top of the highest soil
+                    ! layer in the saturated stack (layers at or above field capacity),
+                    ! so it jumps by a full layer thickness as layers cross field
+                    ! capacity. Option 2 converts the water above field capacity into
+                    ! an equivalent saturated thickness, so the water table changes
+                    ! smoothly with storage. The water table sets the transmissivity
+                    ! and, with subrt_gradient = 2, the hydraulic gradient. With option
+                    ! 1, lateral Ksat is also scaled by the wetness of the bottom soil
+                    ! layer (0 at field capacity, 1 at saturation) to taper flow as the
+                    ! soil drains; option 2 does not apply that scaling, since the
+                    ! continuous water table already accounts for it. Option 2 gives
+                    ! deeper water tables than option 1, and lateral flow differs, so
+                    ! parameters calibrated with option 1 (e.g. LKSATFAC) may need
+                    ! adjustment.
+
+   ! Specify the source of the soil moisture limits used on the routing grid (used when
+   ! SUBRTSWCRT = 1 or OVRTSWCRT = 1):
+   ! 1=2-D routing table 2=Per-layer land model values when available
+   rt_soilprops = 2 !<-- Sets porosity, field capacity and wilting point on the routing
+                    ! grid, so it affects overland-only runs as well as subsurface
+                    ! routing (e.g. soil moisture above porosity is moved to the surface
+                    ! when it is mapped to the routing grid). Option 1 uses SMCMAX1,
+                    ! SMCREF1 and SMCWLT1 from HYDROTBL_F (or HYDRO.TBL) for all soil
+                    ! layers. Option 2 uses the per-layer values the land model uses
+                    ! (Noah-MP offline driver compiled with SPATIAL_SOIL=1, from
+                    ! soil_properties.nc), so routing and the land model agree on how
+                    ! much water each layer can hold. Where per-layer values are not
+                    ! available (other land models or couplers, or SPATIAL_SOIL=0),
+                    ! option 2 falls back to option 1. Lateral conductivity (LKSAT)
+                    ! and NEXP always come from HYDROTBL_F / HYDRO.TBL.
 
    ! Specify whether to adjust overland flow parameters based on imperviousness
    imperv_adj = 0 !<-- When overland routing is active and an imperviousness grid is
@@ -2043,6 +2100,11 @@ within these files are described in the tables below.
    +-----------------------+----------------------------------------------+
    | NEXP                  | Exponent in the decay function for lateral   |
    |                       | Ksat over depth                              |
+   +-----------------------+----------------------------------------------+
+   | MFDEXP                | Slope exponent for partitioning subsurface   |
+   |                       | flow among downslope neighbors with the      |
+   |                       | multi-direction D8 option (subrt_option = 3).|
+   |                       | Optional; defaults to 4 if not present.      |
    +-----------------------+----------------------------------------------+
 
 

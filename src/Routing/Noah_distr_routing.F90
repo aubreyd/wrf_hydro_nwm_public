@@ -857,7 +857,7 @@ subroutine disaggregateDomain_drv(did)
                             RT_DOMAIN(did)%INFXSRT, rt_domain(did)%dist_lsm(:,:,9), &
                             RT_DOMAIN(did)%SMCMAX1, RT_DOMAIN(did)%SMCREF1, &
                             RT_DOMAIN(did)%SMCWLT1, RT_DOMAIN(did)%VEGTYP, RT_DOMAIN(did)%LKSAT, &
-                            RT_DOMAIN(did)%NEXP, &
+                            RT_DOMAIN(did)%NEXP, RT_DOMAIN(did)%MFDEXP, &
                             rt_domain(did)%overland%properties%distance_to_neighbor, &
                             RT_DOMAIN(did)%INFXSWGT, &
                             RT_DOMAIN(did)%LKSATFAC, &
@@ -871,10 +871,13 @@ subroutine disaggregateDomain_drv(did)
                             rt_domain(did)%overland%streams_and_lakes%lake_mask, &
                             rt_domain(did)%subsurface%properties%lksatrt, &
                             rt_domain(did)%subsurface%properties%nexprt, &
+                            rt_domain(did)%subsurface%properties%mfdexprt, &
                             RT_DOMAIN(did)%subsurface%properties%sldpth, &
                             RT_DOMAIN(did)%soiltypRT, RT_DOMAIN(did)%soiltyp, &
                             rt_domain(did)%ELRT, RT_DOMAIN(did)%iswater, &
-                            rt_domain(did)%IMPERVFRAC, nlst(did)%imperv_adj)
+                            rt_domain(did)%IMPERVFRAC, nlst(did)%imperv_adj, nlst(did)%subrt_wtable, &
+                            rt_domain(did)%soilprops_lsm, rt_domain(did)%SMCMAX_LSM, &
+                            rt_domain(did)%SMCREF_LSM, rt_domain(did)%SMCWLT_LSM)
 end subroutine disaggregateDomain_drv
 
 !===================================================================================================
@@ -895,10 +898,11 @@ end subroutine disaggregateDomain_drv
 !===================================================================================================
 subroutine disaggregateDomain(IX, JX, NSOIL, IXRT, JXRT, AGGFACTRT, &
                               SICE, SMC, SH2OX, INFXSRT, area_lsm, SMCMAX1, SMCREF1, &
-                              SMCWLT1, VEGTYP, LKSAT, NEXP, dist, INFXSWGT, &
+                              SMCWLT1, VEGTYP, LKSAT, NEXP, MFDEXP, dist, INFXSWGT, &
                               LKSATFAC, CH_NETRT, SH2OWGT, SMCREFRT, INFXSUBRT, SMCMAXRT, &
-                              SMCWLTRT, SMCRT, LAKE_MSKRT, LKSATRT, NEXPRT,  &
-                              SLDPTH, soiltypRT, soiltyp, elrt, iswater, impervfrac, imperv_adj)
+                              SMCWLTRT, SMCRT, LAKE_MSKRT, LKSATRT, NEXPRT, MFDEXPRT, &
+                              SLDPTH, soiltypRT, soiltyp, elrt, iswater, impervfrac, imperv_adj, &
+                              subrt_wtable, soilpropsLSM, SMCMAX_LSM, SMCREF_LSM, SMCWLT_LSM)
 #ifdef MPP_LAND
    use module_mpp_land, only: left_id,down_id,right_id, &
                               up_id,mpp_land_com_real, my_id, io_id, numprocs, &
@@ -924,8 +928,16 @@ subroutine disaggregateDomain(IX, JX, NSOIL, IXRT, JXRT, AGGFACTRT, &
    real, intent(in),  dimension(IX,JX)           :: SMCMAX1 ! coarse grid porosity
    real, intent(in),  dimension(IX,JX)           :: SMCREF1 ! coarse grid field capacity
    real, intent(in),  dimension(IX,JX)           :: SMCWLT1 ! coarse grid wilting point
+   integer, intent(in)                           :: subrt_wtable
+                                                    ! water table option (1 = layer-based, 2 = continuous)
+   logical, intent(in)                           :: soilpropsLSM
+                                                    ! use per-layer LSM limits below instead of SMC*1
+   real, intent(in),  dimension(IX,JX,NSOIL)     :: SMCMAX_LSM ! per-layer porosity from LSM
+   real, intent(in),  dimension(IX,JX,NSOIL)     :: SMCREF_LSM ! per-layer field capacity from LSM
+   real, intent(in),  dimension(IX,JX,NSOIL)     :: SMCWLT_LSM ! per-layer wilting point from LSM
    real, intent(in),  dimension(IX,JX)           :: LKSAT ! coarse grid lateral ksat (m/s)
    real, intent(in),  dimension(IX,JX)           :: NEXP ! coarse grid n exponent
+   real, intent(in),  dimension(IX,JX)           :: MFDEXP ! coarse grid multi-direction D8 exponent
    ! LSM states:
    real, intent(in),  dimension(IX,JX,NSOIL)     :: SMC ! total soil moisture (m3/m3)
    real, intent(in),  dimension(IX,JX,NSOIL)     :: SH2OX ! liquid soil moisture (m3/m3)
@@ -954,6 +966,7 @@ subroutine disaggregateDomain(IX, JX, NSOIL, IXRT, JXRT, AGGFACTRT, &
    real, intent(out), dimension(IXRT,JXRT,NSOIL) :: SMCWLTRT ! wilting point on routing grid
    real, intent(out), dimension(IXRT,JXRT)       :: LKSATRT ! lateral ksat on the routing grid (m/s)
    real, intent(out), dimension(IXRT,JXRT)       :: NEXPRT ! n exponent on the routing grid
+   real, intent(out), dimension(IXRT,JXRT)       :: MFDEXPRT ! multi-direction D8 exponent on routing grid
    ! States:
    real, intent(out), dimension(IX,JX,NSOIL)     :: SICE ! soil ice content on coarse grid (m3/m3)
    real, intent(out), dimension(IXRT,JXRT,NSOIL) :: SMCRT
@@ -970,6 +983,7 @@ subroutine disaggregateDomain(IX, JX, NSOIL, IXRT, JXRT, AGGFACTRT, &
    real                       :: SMCEXCS ! excess soil moisture (m3/m3)
    real                       :: WATHOLDCAP ! water holding capacity, smcmax - smcwlt (m3/m3)
    real                       :: smScaleFact ! soil moisture scaling factor for ksat (0-1)
+   real                       :: smcmaxK, smcrefK, smcwltK ! layer porosity, field capacity, wilting pt
    real, dimension(IXRT,JXRT) :: OCEAN_INFXSUBRT
                                  ! dummy variable to dump infiltration excess over ocean cells
 #ifdef HYDRO_D
@@ -1045,28 +1059,40 @@ subroutine disaggregateDomain(IX, JX, NSOIL, IXRT, JXRT, AGGFACTRT, &
 
                do KRT=1,NSOIL ! Soil layer loop
 
+                  ! Soil moisture limits for this layer: per-layer LSM values if provided
+                  ! (rt_soilprops = 2), otherwise the 2-D routing table values
+                  if (soilpropsLSM) then
+                     smcmaxK = SMCMAX_LSM(I,J,KRT)
+                     smcrefK = SMCREF_LSM(I,J,KRT)
+                     smcwltK = SMCWLT_LSM(I,J,KRT)
+                  else
+                     smcmaxK = SMCMAX1(I,J)
+                     smcrefK = SMCREF1(I,J)
+                     smcwltK = SMCWLT1(I,J)
+                  endif
+
                   ! Adjustments for soil ice
                   IF (SICE(I,J,KRT) .gt. 0) then
                      !DJG Adjust SMCMAX for SICE when subsfc routing...make 3d variable
-                     SMCMAXRT(IXXRT,JYYRT,KRT) = SMCMAX1(I,J) - SICE(I,J,KRT)
-                     SMCREFRT(IXXRT,JYYRT,KRT) = SMCREF1(I,J) - SICE(I,J,KRT) !TODO: This can be negative! e.g., when almost saturated and fully frozen
-                     WATHOLDCAP = SMCMAX1(I,J) - SMCWLT1(I,J)
+                     SMCMAXRT(IXXRT,JYYRT,KRT) = smcmaxK - SICE(I,J,KRT)
+                     SMCREFRT(IXXRT,JYYRT,KRT) = smcrefK - SICE(I,J,KRT) !TODO: This can be negative! e.g., when almost saturated and fully frozen
+                     WATHOLDCAP = smcmaxK - smcwltK
                      IF (SICE(I,J,KRT) .le. WATHOLDCAP)    then
-                        SMCWLTRT(IXXRT,JYYRT,KRT) = SMCWLT1(I,J)
+                        SMCWLTRT(IXXRT,JYYRT,KRT) = smcwltK
                      else
-                        if (SICE(I,J,KRT) .lt. SMCMAX1(I,J)) then
-                           SMCWLTRT(IXXRT,JYYRT,KRT) = SMCWLT1(I,J) - &
+                        if (SICE(I,J,KRT) .lt. smcmaxK) then
+                           SMCWLTRT(IXXRT,JYYRT,KRT) = smcwltK - &
                                                        (SICE(I,J,KRT) - WATHOLDCAP)
                         endif
-                        if (SICE(I,J,KRT) .ge. SMCMAX1(I,J)) then
+                        if (SICE(I,J,KRT) .ge. smcmaxK) then
                            SMCWLTRT(IXXRT,JYYRT,KRT) = 0.
                         endif
                      endif
                   ELSE ! no ice
-                     SMCMAXRT(IXXRT,JYYRT,KRT) = SMCMAX1(I,J)
-                     SMCREFRT(IXXRT,JYYRT,KRT) = SMCREF1(I,J)
-                     WATHOLDCAP = SMCMAX1(I,J) - SMCWLT1(I,J) !TODO: Not used again so can delete
-                     SMCWLTRT(IXXRT,JYYRT,KRT) = SMCWLT1(I,J)
+                     SMCMAXRT(IXXRT,JYYRT,KRT) = smcmaxK
+                     SMCREFRT(IXXRT,JYYRT,KRT) = smcrefK
+                     WATHOLDCAP = smcmaxK - smcwltK !TODO: Not used again so can delete
+                     SMCWLTRT(IXXRT,JYYRT,KRT) = smcwltK
                   ENDIF   ! endif adjust for soil ice
 
                   !Now Adjust soil moisture
@@ -1149,14 +1175,25 @@ subroutine disaggregateDomain(IX, JX, NSOIL, IXRT, JXRT, AGGFACTRT, &
                ! range of conditions between smcmax and smcref. The DHSVM lateral routing
                ! scheme assumes saturated conditions (and therfore ksat), but we are extending
                ! that slightly to route water up until smcref.
-               smScaleFact = (SMCRT(IXXRT,JYYRT,NSOIL) - SMCREFRT(IXXRT,JYYRT,NSOIL)) / &
-                                (SMCMAXRT(IXXRT,JYYRT,NSOIL) - SMCREFRT(IXXRT,JYYRT, NSOIL))
-               smScaleFact = max(0., smScaleFact) !becomes 0 if less than SMCREF
-               smScaleFact = min(1., smScaleFact) !make sure scale factor doesn't go over 1
+               ! With the continuous water table (subrt_wtable = 2), the saturated thickness
+               ! (1 - z/D) already decreases as water drains toward SMCREF, so this bottom-layer
+               ! scaling is not applied (it would double-count the drainage, and would shut off
+               ! lateral flow when upper layers are saturated but the bottom layer is not).
+               if (subrt_wtable .eq. 2) then
+                  smScaleFact = 1.0
+               else
+                  smScaleFact = (SMCRT(IXXRT,JYYRT,NSOIL) - SMCREFRT(IXXRT,JYYRT,NSOIL)) / &
+                                   (SMCMAXRT(IXXRT,JYYRT,NSOIL) - SMCREFRT(IXXRT,JYYRT, NSOIL))
+                  smScaleFact = max(0., smScaleFact) !becomes 0 if less than SMCREF
+                  smScaleFact = min(1., smScaleFact) !make sure scale factor doesn't go over 1
+               endif
                LKSATRT(IXXRT,JYYRT) = LKSAT(I,J) * LKSATFAC(IXXRT,JYYRT) * smScaleFact
 
                ! n exponent for subsurface routing
                nexprt(ixxrt,jyyrt) = nexp(i,j)
+
+               ! slope exponent for multi-direction D8 subsurface routing
+               mfdexprt(ixxrt,jyyrt) = mfdexp(i,j)
 
                ! Lake mask
                !DJG set up lake mask...
@@ -1230,6 +1267,7 @@ subroutine disaggregateDomain(IX, JX, NSOIL, IXRT, JXRT, AGGFACTRT, &
    call MPP_LAND_COM_REAL(INFXSUBRT,IXRT,JXRT,99)
    call MPP_LAND_COM_REAL(LKSATRT,IXRT,JXRT,99)
    call MPP_LAND_COM_REAL(NEXPRT,IXRT,JXRT,99)
+   call MPP_LAND_COM_REAL(MFDEXPRT,IXRT,JXRT,99)
    call MPP_LAND_COM_INTEGER(LAKE_MSKRT,IXRT,JXRT,99)
    do i = 1, NSOIL
       call MPP_LAND_COM_REAL(SMCMAXRT(:,:,i),IXRT,JXRT,99)
@@ -1253,8 +1291,7 @@ subroutine SubsurfaceRouting_drv(did)
         call subsurfaceRouting ( rt_domain(did)%subsurface, &
             rt_domain(did)%subsurface_static, &
             rt_domain(did)%subsurface_input, &
-            rt_domain(did)%subsurface_output, &
-            rt_domain(did)%overland%control%infiltration_excess)
+            rt_domain(did)%subsurface_output)
     endif
 
 end subroutine SubsurfaceRouting_drv
@@ -1283,7 +1320,7 @@ subroutine OverlandRouting_drv(did)
             rt_domain(did)%overland, &
             nlst(did)%DT, &
             nlst(did)%DTRT_TER, &
-            nlst(did)%rt_option, &
+            nlst(did)%ovrt_option, &
             rt_domain(did)%ixrt, &
             rt_domain(did)%jxrt, &
             rt_domain(did)%q_sfcflx_x, &

@@ -35,7 +35,7 @@ subroutine subsurfaceRouting ( subrt_data, subrt_static, subrt_input, subrt_outp
         subrt_data%grid_transform%smcmaxrt, &
         subrt_data%grid_transform%smcrefrt, &
         subrt_data%grid_transform%smcwltrt, subrt_data%properties%zsoil,SATLYRCHK,subrt_data%properties%zwattablrt, &
-        CWATAVAIL,subrt_data%properties%sldpth)
+        CWATAVAIL,subrt_data%properties%sldpth, subrt_static%subrt_wtable)
 #ifdef MPP_LAND
     call MPP_LAND_COM_REAL(subrt_data%properties%zwattablrt,subrt_static%ixrt,subrt_static%jxrt,99)
     call MPP_LAND_COM_REAL(CWATAVAIL,subrt_static%ixrt,subrt_static%jxrt,99)
@@ -46,7 +46,7 @@ subroutine subsurfaceRouting ( subrt_data, subrt_static, subrt_input, subrt_outp
     !DJG Second, Call subsurface routing routine...
 #ifdef HYDRO_D
     print *, "Beginning SUB_routing..."
-    print *, "Routing method is ",subrt_static%rt_option, " direction."
+    print *, "Routing method is ",subrt_static%subrt_option, " direction."
 #endif
 
     !!!! Find saturated layer depth...
@@ -234,33 +234,53 @@ SUBROUTINE SUBSFC_RTNG(subrt_data, subrt_static, subrt_input, subrt_output, CWAT
 
     !!!! Call subsurface routing subroutine...
 #ifdef HYDRO_D
-    print *, "calling subsurface routing subroutine...Opt. ",subrt_static%rt_option
+    print *, "calling subsurface routing subroutine...Opt. ",subrt_static%subrt_option
 #endif
 
-    ! ADCHANGE: IMPORTANT!
-    ! 2D subsurface option currently has bug so forcing to option 1 in this routine to
-    ! allow users to still have option to use 2d overland (both are controlled by same
-    ! rt_option flag). Remove this hard-coded option when rt_option=2 is fixed for subsurface.
-    !     if(subrt_static%rt_option .eq. 1) then
-    CALL ROUTE_SUBSURFACE1(subrt_data%properties%distance_to_neighbor, &
-                           subrt_data%properties%zwattablrt, &
-                           subrt_data%properties%lksatrt, subrt_data%properties%nexprt, &
-                           subrt_data%properties%soldeprt, &
-                           subrt_static%IXRT, subrt_static%JXRT, &
-                           subrt_data%properties%surface_slope, &
-                           subrt_data%properties%max_surface_slope_index, &
-                           CWATAVAIL, SUBDT, &
-                           subrt_data%state%qsubbdryrt, subrt_data%state%qsubbdrytrt, &
-                           subrt_data%state%qsubrt)
-    !     else
-    !        CALL ROUTE_SUBSURFACE2(subrt_data%properties%distance_to_neighbor,subrt_data%properties%zwattablrt, &
-        !               subrt_data%state%qsubrt, subrt_data%properties%surface_slope_x, subrt_data%properties%surface_slope_y, &
-        !               subrt_data%properties%lksatrt, subrt_data%properties%soldeprt, subrt_static%IXRT, subrt_static%JXRT, subrt_data%state%qsubbdryrt, subrt_data%state%qsubbdrytrt, &
-        !               CWATAVAIL,SUBDT)
-    !     end if
+    ! Subsurface routing method is selected by subrt_option in hydro.namelist
+    ! (independent of ovrt_option, which controls overland routing):
+    !   1 = steepest descent (D8) single-direction routing
+    !   2 = 2-D routing across the 4 cell faces (x and y directions)
+    !   3 = multi-direction D8 (D8 total outflow split among downslope neighbors)
+    ! The hydraulic gradient is selected by subrt_gradient:
+    !   1 = terrain slope (kinematic; flow directions fixed by terrain)
+    !   2 = water table (terrain slope adjusted by water-table-depth gradient)
+    if (subrt_static%subrt_option .eq. 3) then
+       CALL ROUTE_SUBSURFACE3(subrt_data%properties%distance_to_neighbor, &
+                              subrt_data%properties%zwattablrt, &
+                              subrt_data%properties%lksatrt, subrt_data%properties%nexprt, &
+                              subrt_data%properties%soldeprt, &
+                              subrt_data%properties%mfdexprt, &
+                              subrt_static%IXRT, subrt_static%JXRT, &
+                              subrt_data%properties%surface_slope, &
+                              CWATAVAIL, SUBDT, subrt_static%subrt_gradient, &
+                              subrt_data%state%qsubbdryrt, subrt_data%state%qsubbdrytrt, &
+                              subrt_data%state%qsubrt)
+    else if (subrt_static%subrt_option .eq. 2) then
+       CALL ROUTE_SUBSURFACE2(subrt_data%properties%distance_to_neighbor, &
+                              subrt_data%properties%zwattablrt, &
+                              subrt_data%properties%lksatrt, subrt_data%properties%nexprt, &
+                              subrt_data%properties%soldeprt, &
+                              subrt_static%IXRT, subrt_static%JXRT, &
+                              subrt_data%properties%surface_slope, &
+                              CWATAVAIL, SUBDT, subrt_static%subrt_gradient, &
+                              subrt_data%state%qsubbdryrt, subrt_data%state%qsubbdrytrt, &
+                              subrt_data%state%qsubrt)
+    else
+       CALL ROUTE_SUBSURFACE1(subrt_data%properties%distance_to_neighbor, &
+                              subrt_data%properties%zwattablrt, &
+                              subrt_data%properties%lksatrt, subrt_data%properties%nexprt, &
+                              subrt_data%properties%soldeprt, &
+                              subrt_static%IXRT, subrt_static%JXRT, &
+                              subrt_data%properties%surface_slope, &
+                              subrt_data%properties%max_surface_slope_index, &
+                              CWATAVAIL, SUBDT, subrt_static%subrt_gradient, &
+                              subrt_data%state%qsubbdryrt, subrt_data%state%qsubbdrytrt, &
+                              subrt_data%state%qsubrt)
+    end if
 
 #ifdef HYDRO_D
-    write(6,*) "finish calling ROUTE_SUBSURFACE ", subrt_static%rt_option
+    write(6,*) "finish calling ROUTE_SUBSURFACE ", subrt_static%subrt_option
 #endif
 
 
@@ -454,9 +474,19 @@ END SUBROUTINE SUBSFC_RTNG
 !DJG ------------------------------------------------------------------------
 !DJG  SUBSURFACE FINDZWAT
 !DJG ------------------------------------------------------------------------
+! Finds the contiguous stack of layers (from the bottom up) with soil moisture at or
+! above field capacity (SMCREF), the water available for lateral routing in that stack
+! (CWATAVAIL, water above SMCREF), and the water table depth (ZWATTABLRT):
+!   WTOPT = 1: depth to the top of the highest layer in the stack (layer-based; the
+!              water table jumps by a full layer thickness as layers cross SMCREF)
+!   WTOPT = 2: continuous; the mobile water in the stack is expressed as an equivalent
+!              saturated thickness, hsat = sum((SMC - SMCREF) / (SMCMAX - SMCREF) * dz),
+!              and the water table depth is soil depth - hsat. The water table then
+!              changes smoothly with storage (specific yield = SMCMAX - SMCREF).
+! SATLYRCHK and CWATAVAIL are the same for both options.
 SUBROUTINE FINDZWAT(IXRT,JXRT,NSOIL,SMCRT,SMCMAXRT,SMCREFRT, &
         SMCWLTRT,ZSOIL,SATLYRCHK,ZWATTABLRT,CWATAVAIL,&
-        SLDPTH)
+        SLDPTH,WTOPT)
 
     IMPLICIT NONE
 
@@ -472,9 +502,12 @@ SUBROUTINE FINDZWAT(IXRT,JXRT,NSOIL,SMCRT,SMCMAXRT,SMCREFRT, &
     REAL, INTENT(OUT), DIMENSION(IXRT,JXRT)   :: ZWATTABLRT
     REAL, INTENT(OUT), DIMENSION(IXRT,JXRT)   :: CWATAVAIL
     INTEGER, INTENT(OUT), DIMENSION(IXRT,JXRT) :: SATLYRCHK
+    INTEGER, INTENT(IN) :: WTOPT ! 1 = top of saturated layer, 2 = continuous from storage
 
     !DJG Local Variables
     INTEGER :: KK,i,j
+    REAL    :: hsat ! equivalent saturated thickness of mobile water (m)
+    REAL    :: drainPor ! drainable porosity, SMCMAX - SMCREF (m3/m3)
 
     !!!! Find saturated layer depth...
     ! Loop through domain to determine sat. layers and assign wat tbl depth...
@@ -530,6 +563,22 @@ SUBROUTINE FINDZWAT(IXRT,JXRT,NSOIL,SMCRT,SMCMAXRT,SMCREFRT, &
                     CWATAVAIL(I,J) = CWATAVAIL(I,J)+(SMCRT(I,J,KK)- &
                         SMCREFRT(I,J,KK))*SLDPTH(KK)
                 END DO
+
+                ! Continuous water table from mobile storage in the saturated stack
+                IF (WTOPT .eq. 2) THEN
+                    hsat = 0.
+                    DO KK=SATLYRCHK(I,J),NSOIL
+                        drainPor = SMCMAXRT(I,J,KK) - SMCREFRT(I,J,KK)
+                        IF (drainPor .gt. 1.e-6) THEN
+                            hsat = hsat + SLDPTH(KK) * &
+                                min(1., max(0., (SMCRT(I,J,KK) - SMCREFRT(I,J,KK)) / drainPor))
+                        ELSE
+                            ! no drainable pore space: layer at/above SMCREF counts as saturated
+                            hsat = hsat + SLDPTH(KK)
+                        END IF
+                    END DO
+                    ZWATTABLRT(I,J) = min(-ZSOIL(NSOIL), max(0., -ZSOIL(NSOIL) - hsat))
+                END IF
             ELSE  ! no saturated layers...
                 ZWATTABLRT(I,J) = -ZSOIL(NSOIL)
                 SATLYRCHK(I,J) = NSOIL + 1
@@ -554,6 +603,8 @@ END SUBROUTINE FINDZWAT
 !   3/27/03 -Created, DG.
 !   1/05/04 -Modified, DG.
 !   1/07/19 -Modified, AD.
+!   2026    -Added gradOpt: 1 = kinematic (terrain slope, fixed direction),
+!            2 = water-table gradient (direction re-evaluated each step, as since 2019).
 ! Usage:
 ! Parameters:
 ! Input Files:
@@ -566,7 +617,7 @@ END SUBROUTINE FINDZWAT
 !===================================================================================================
 SUBROUTINE ROUTE_SUBSURFACE1(dist, z, latksat, nexp, soldep, &
                              XX, YY, SO8RT, SO8RT_D, &
-                             CWATAVAIL, SUBDT, QSUBDRY, QSUBDRYT, qsub)
+                             CWATAVAIL, SUBDT, gradOpt, QSUBDRY, QSUBDRYT, qsub)
 #ifdef MPP_LAND
    use module_mpp_land, only: left_id, down_id, right_id, up_id, &
                               mpp_land_com_real8, my_id, mpp_land_com_real
@@ -588,6 +639,9 @@ SUBROUTINE ROUTE_SUBSURFACE1(dist, z, latksat, nexp, soldep, &
    integer, intent(in), dimension(XX,YY,3) :: SO8RT_D ! steepest terrain slope cell (i, j, index)
    real, intent(in), dimension(XX,YY)      :: CWATAVAIL ! water available for routing (m)
    real, intent(in)                        :: SUBDT ! subsurface routing timestep (s)
+   integer, intent(in)                     :: gradOpt
+                                              ! hydraulic gradient: 1 = terrain slope (kinematic),
+                                              ! 2 = water table (terrain + water-table-depth gradient)
    real, intent(inout), dimension(XX,YY)   :: QSUBDRY ! subsurface flow at domain boundary (m3/s)
    real, intent(inout)                     :: QSUBDRYT
                                               ! total subsurface flow outside of domain (m3/s)
@@ -602,6 +656,7 @@ SUBROUTINE ROUTE_SUBSURFACE1(dist, z, latksat, nexp, soldep, &
    real    :: ksat ! saturated hydraulic conductivity (m/s)
    real    :: qqsub ! net subsurface flow out of cell (m3/s?)
    real    :: waterToRoute ! total water to route from cell (m)
+   real    :: width ! flow width perpendicular to the flow direction (m)
    ! Local arrays
    real*8, DIMENSION(XX,YY) :: qsub_tmp, QSUBDRY_tmp ! temp trackers for fluxes (m3/s)
    ! Local parameters
@@ -622,18 +677,23 @@ SUBROUTINE ROUTE_SUBSURFACE1(dist, z, latksat, nexp, soldep, &
          if (i.ge.2.AND.i.le.XX-1.AND.j.ge.2.AND.j.le.YY-1) then !if grdcl chk
             ! check for boundary grid point?
 
-            ! Set initial guess values for steepest slope neighbor based on terrain
+            ! Steepest terrain slope neighbor
             IXX0 = SO8RT_D(i,j,1)
             JYY0 = SO8RT_D(i,j,2)
             index = SO8RT_D(i,j,3)
-            !beta = -1.0
 
-            ! ADCHANGE: Always call routine to check for steepest elev+head slope
-            ! Updates IXX0, JYY0, index, and beta for steepest slope neighbor.
-            ! Note that beta will be -1 if steepest slope cannot be found.
-            tmp_dist = dist(i,j,:)
-            call GETSUB8(i, j, XX, YY, Z, so8rt, tmp_dist, &
-                         IXX0, JYY0, index, beta)
+            if (gradOpt .eq. 2) then
+               ! Water-table gradient: find the neighbor with the steepest terrain+head
+               ! slope. Updates IXX0, JYY0, index, and beta for that neighbor.
+               ! Note that beta will be -1 if steepest slope cannot be found.
+               tmp_dist = dist(i,j,:)
+               call GETSUB8(i, j, XX, YY, Z, so8rt, tmp_dist, &
+                            IXX0, JYY0, index, beta)
+            else
+               ! Kinematic: hydraulic gradient = terrain slope, direction fixed by terrain
+               ! (no flow from cells with no downslope neighbor, beta <= 0)
+               beta = SO8RT(i,j,index)
+            endif
 
             if (dist(i,j,index) .le. 0) then
                 write(6,*) "FATAL ERROR: dist(i,j,index) is <= zero "
@@ -663,7 +723,12 @@ SUBROUTINE ROUTE_SUBSURFACE1(dist, z, latksat, nexp, soldep, &
 
                ! Calculate flux from cell
                ! AD_NOTE: gamma and qqsub are negative when flow is out of cell
-               gamma = -1.0 * ( (dist(i,j,index) * ksat * soldep(i,j)) / nexp(i,j) ) * beta
+               ! Flow width is cell area / flow length (dx for cardinal flow, dx/sqrt(2)
+               ! for diagonal flow on a square grid), i.e. the spacing between adjacent
+               ! D8 flow paths. Previously the flow length dist(i,j,index) was used as
+               ! the width, which doubled diagonal fluxes.
+               width = dist(i,j,9) / dist(i,j,index)
+               gamma = -1.0 * ( (width * ksat * soldep(i,j)) / nexp(i,j) ) * beta
                qqsub = gamma * hh
 
                ! AD_NOTE: Moved this water available constraint from outside qsub calc loop
@@ -741,201 +806,372 @@ end subroutine ROUTE_SUBSURFACE1
 
 
 
-!DJG ----------------------------------------------------------------
-!DJG     SUBROUTINE ROUTE_SUBSURFACE2
-!DJG ----------------------------------------------------------------
-
-SUBROUTINE ROUTE_SUBSURFACE2(                                 &
-        dist,z,qsub,sox,soy,                                   &
-        latksat,soldep,XX,YY,QSUBDRY,QSUBDRYT,CWATAVAIL,   &
-        SUBDT)
-
-    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
-    !
-    !  Subroutine to route subsurface flow through the watershed
-    !DJG ----------------------------------------------------------------
-    !
-    !  Called from: main.f (Noah_router_driver)
-    !
-    !  Returns: qsub=DQSUB   which in turn becomes SUBFLO in head calc.
-    !
-    !  Created:    D. Gochis                           3/27/03
-    !              Adaptded from Wigmosta, 1994
-    !
-    !  Modified:   D. Gochis                           1/05/04
-    !
-    !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!===================================================================================================
+! Subroutine Name:
+!   subroutine ROUTE_SUBSURFACE2
+! Author(s)/Contact(s):
+!   D. Gochis <gochis><ucar><edu> (original), rewritten 2026
+! Abstract:
+!   Calculates 2-D subsurface flow across the four faces (N, E, S, W) of each cell.
+!   Flux across each face follows the Dupuit-Forchheimer / DHSVM (Wigmosta, 1994)
+!   transmissivity form used by ROUTE_SUBSURFACE1:
+!      q = T * beta * w,   T = (ksat * soldep / n) * (1 - z/soldep)**n
+!   where beta is the hydraulic gradient across the face (the terrain slope for the
+!   kinematic option, or the terrain slope minus the water-table-depth gradient for the
+!   water-table option), w is the face width, and T is taken from the upwind cell. Each face flux is computed once, by its upwind cell, so mass is
+!   exchanged pairwise and conserved.
+! History Log:
+!   3/27/03 -Created, DG.
+!   1/05/04 -Modified, DG.
+!   2026    -Rewritten: fixed head-slope sign (was terrain slope PLUS water-table-depth
+!            gradient), upwind transmissivity uses upwind cell soil depth and n exponent
+!            (was hard-coded n=1), face width now perpendicular cell dimension, added
+!            CWATAVAIL limit on total cell outflow, boundary handling consistent with
+!            ROUTE_SUBSURFACE1. Selected with subrt_option = 2 in hydro.namelist.
+! Usage:
+! Parameters:
+! Input Files:
+! Output Files:
+! Condition codes:
+! User controllable options: None.
+! Notes:
+!  - gradOpt selects the hydraulic gradient: 1 = terrain slope across each face
+!    (kinematic), 2 = terrain slope minus the water-table-depth gradient.
+!  - Only interior cells (2..XX-1, 2..YY-1) act as sources, matching ROUTE_SUBSURFACE1.
+!    Flux into a cell on the outer domain boundary is removed as boundary flux (QSUBDRY).
+!  - If a cell's total outflow over SUBDT would exceed its available water (CWATAVAIL),
+!    all of its face outflows are scaled down proportionally.
+!  - Returns qsub (net flux into cell, m3/s), which becomes SUBFLO in SUBSFC_RTNG.
+!===================================================================================================
+SUBROUTINE ROUTE_SUBSURFACE2(dist, z, latksat, nexp, soldep, &
+                             XX, YY, SO8RT, &
+                             CWATAVAIL, SUBDT, gradOpt, QSUBDRY, QSUBDRYT, qsub)
 #ifdef MPP_LAND
-    use module_mpp_land, only: left_id,down_id,right_id,&
-        up_id,mpp_land_com_real,MPP_LAND_UB_COM, &
-        MPP_LAND_LR_COM,mpp_land_com_integer
+   use module_mpp_land, only: left_id, down_id, right_id, up_id, &
+                              mpp_land_com_real8, mpp_land_com_real
 #endif
-    use module_hydro_stop, only:HYDRO_stop
+   use module_hydro_stop, only:HYDRO_stop
 
-    IMPLICIT NONE
+   implicit none
 
+   ! Passed variables
+   integer, intent(in) :: XX,YY
+   ! Passed arrays
+   real, intent(in), dimension(XX,YY,9)    :: dist ! distance to neighbor cells (m), 9 = cell area (m2)
+   real, intent(in), dimension(XX,YY)      :: z ! depth to water table (m)
+   real, intent(in), dimension(XX,YY)      :: latksat
+                                              ! lateral saturated hydraulic conductivity (m/s)
+   real, intent(in), dimension(XX,YY)      :: nexp ! latksat decay coefficient
+   real, intent(in), dimension(XX,YY)      :: soldep ! soil depth (m)
+   real, intent(in), dimension(XX,YY,8)    :: SO8RT ! terrain slope in all directions (m/m)
+   real, intent(in), dimension(XX,YY)      :: CWATAVAIL ! water available for routing (m)
+   real, intent(in)                        :: SUBDT ! subsurface routing timestep (s)
+   integer, intent(in)                     :: gradOpt
+                                              ! hydraulic gradient: 1 = terrain slope (kinematic),
+                                              ! 2 = water table (terrain + water-table-depth gradient)
+   real, intent(inout), dimension(XX,YY)   :: QSUBDRY ! subsurface flow at domain boundary (m3/s)
+   real, intent(inout)                     :: QSUBDRYT
+                                              ! total subsurface flow outside of domain (m3/s)
+   real, intent(out), dimension(XX,YY)     :: qsub ! net subsurface flow into cell (m3/s)
 
-    !! Declare Passed variables
+   ! Local parameters: face neighbors N, E, S, W and their index in dist/SO8RT
+   integer, parameter :: nface = 4
+   integer, parameter :: faceDI(nface) = (/ 0, 1, 0, -1 /)
+   integer, parameter :: faceDJ(nface) = (/ 1, 0, -1, 0 /)
+   integer, parameter :: faceK(nface)  = (/ 1, 3, 5, 7 /)
 
-    INTEGER, INTENT(IN) :: XX,YY
+   ! Local variables
+   integer :: i, j, f, ni, nj ! indices
+   real    :: area ! cell area (m2)
+   real    :: hh ! relative saturated thickness term (1 - z/D)**n (dimensionless)
+   real    :: trans ! transmissivity of this (upwind) cell (m2/s)
+   real    :: beta ! total head slope across a face (m/m), > 0 means flow out of cell
+   real    :: width ! face width (m)
+   real    :: qout(nface) ! outflow across each face (m3/s, positive out)
+   real    :: qouttot ! total outflow from cell (m3/s)
+   real    :: scl ! scale factor to limit outflow to available water
+   real    :: qq ! signed face flux (m3/s, negative = out of this cell)
+   logical :: onBoundary
+   ! Local arrays
+   real*8, dimension(XX,YY) :: qsub_tmp, QSUBDRY_tmp ! temp trackers for fluxes (m3/s)
 
-    !! Declare passed arrays
+   qsub_tmp = 0.
+   QSUBDRY_tmp = 0.
 
-    REAL, INTENT(IN), DIMENSION(XX,YY) :: z
-    REAL, INTENT(IN), DIMENSION(XX,YY) :: sox
-    REAL, INTENT(IN), DIMENSION(XX,YY) :: soy
-    REAL, INTENT(IN), DIMENSION(XX,YY) :: latksat
-    REAL, INTENT(IN), DIMENSION(XX,YY) :: CWATAVAIL
-    REAL, INTENT(IN), DIMENSION(XX,YY) :: soldep
-    REAL, INTENT(OUT), DIMENSION(XX,YY) :: qsub
-    REAL, INTENT(INOUT), DIMENSION(XX,YY) :: QSUBDRY
-    REAL, INTENT(INOUT) :: QSUBDRYT
-    REAL, INTENT(IN) :: SUBDT
-    real, intent(in), dimension(xx,yy,9) :: dist
+   do j = 2, YY-1
+      do i = 2, XX-1
 
-    !!! Declare Local Variables
+         if (soldep(i,j) .le. 0.) then
+            call hydro_stop("In ROUTE_SUBSURFACE2() - soldep is <= zero")
+         endif
 
-    REAL :: dzdx,dzdy,beta,gamma
-    REAL :: qqsub,hh,ksat, gsize
+         hh = 1.0 - z(i,j) / soldep(i,j)
+         if (hh .lt. 0.) then
+            print *, "hsub<0 at gridcell...", i, j, hh, z(i,j), soldep(i,j)
+            call hydro_stop("In ROUTE_SUBSURFACE2() - hsub<0 at gridcell")
+         endif
+         hh = hh ** nexp(i,j)
+         trans = latksat(i,j) * soldep(i,j) / nexp(i,j) * hh
 
-    INTEGER :: i,j
-    !!! Initialize variables
-    REAL, PARAMETER :: nexp=1.0      ! local power law exponent
-    qsub = 0.                        ! initialize flux = 0. !DJG 5 May 2014
+         area = dist(i,j,9)
+         qout = 0.
+         if (trans .gt. 0. .and. CWATAVAIL(i,j) .gt. 0.) then
+            do f = 1, nface
+               ni = i + faceDI(f)
+               nj = j + faceDJ(f)
+               if (dist(i,j,faceK(f)) .le. 0.) then
+                  call hydro_stop("In ROUTE_SUBSURFACE2() - dist(i,j,face) is <= zero")
+               endif
+               if (gradOpt .eq. 2) then
+                  ! Total head slope = terrain slope - water-table-depth gradient
+                  ! (head = elev - z, so a deeper water table here lowers outflow)
+                  beta = SO8RT(i,j,faceK(f)) - (z(i,j) - z(ni,nj)) / dist(i,j,faceK(f))
+               else
+                  ! Kinematic: hydraulic gradient = terrain slope across the face
+                  beta = SO8RT(i,j,faceK(f))
+               endif
+               if (beta .gt. 0.) then
+                  ! face width = cell dimension perpendicular to the flow direction
+                  width = area / dist(i,j,faceK(f))
+                  qout(f) = trans * beta * width
+               endif
+            end do
+         endif
 
-    !yw        soldep = 2.
+         qouttot = sum(qout)
+         if (qouttot .le. 0.) cycle
 
+         ! Limit total outflow over the timestep to the water available in the cell
+         scl = 1.0
+         if (qouttot * SUBDT / area .gt. CWATAVAIL(i,j)) then
+            scl = CWATAVAIL(i,j) * area / SUBDT / qouttot
+         endif
 
-    ! Begin Subsurface routing
+         do f = 1, nface
+            if (qout(f) .le. 0.) cycle
+            ni = i + faceDI(f)
+            nj = j + faceDJ(f)
+            qq = -1.0 * qout(f) * scl   ! negative = out of cell (i,j)
 
-    !!! Loop to route water in x-direction
-    do j=1,YY
-        do i=1,XX
-            ! check for boundary grid point?
-            if (i.eq.XX) GOTO 998
-            gsize = dist(i,j,3)
+            qsub_tmp(i,j)   = qsub_tmp(i,j)   + qq
+            qsub_tmp(ni,nj) = qsub_tmp(ni,nj) - qq
 
-            dzdx= (z(i,j) - z(i+1,j))/gsize
-            beta=sox(i,j) + dzdx + 1E-30
-            if (abs(beta) .lt. 1E-20) beta=1E-20
-            if (beta.lt.0) then
-                !yw            hh=(1-(z(i+1,j)/soldep(i,j)))**nexp
-                hh=(1-(z(i+1,j)/soldep(i+1,j)))**nexp
-                ! Change later to use mean Ksat of two cells
-                ksat=latksat(i+1,j)
-            else
-                hh=(1-(z(i,j)/soldep(i,j)))**nexp
-                ksat=latksat(i,j)
-            end if
-
-            if (hh .lt. 0.) then
-                print *, "hsub<0 at gridcell...", i,j,hh,z(i+1,j),z(i,j), &
-                    soldep(i,j),nexp
-                call hydro_stop("In ROUTE_SUBSURFACE2() - hsub<0 at gridcell")
-            end if
-
-            !Err. tan slope          gamma=-1.*((gsize*ksat*soldep(i,j))/nexp)*tan(beta)
-            !AD_CHANGE: beta is already a slope so no tan (consistent with ROUTE_SUBSURFACE1)
-            gamma=-1.*((gsize*ksat*soldep(i,j))/nexp)*beta
-            !DJG lacks tan(beta) of original Wigmosta version          gamma=-1.*((gsize*ksat*soldep(i,j))/nexp)*beta
-
-            qqsub = gamma * hh
-            qsub(i,j) = qsub(i,j) + qqsub
-            qsub(i+1,j) = qsub(i+1,j) - qqsub
-
-            ! Boundary adjustments
+            ! Flux into a cell on the outer domain boundary leaves the domain
 #ifdef MPP_LAND
-            if ((i.eq.1).AND.(beta.lt.0.).and.(left_id.lt.0)) then
+            onBoundary = ((ni .eq. XX) .and. (right_id .lt. 0)) .or. &
+                         ((ni .eq. 1)  .and. (left_id  .lt. 0)) .or. &
+                         ((nj .eq. 1)  .and. (down_id  .lt. 0)) .or. &
+                         ((nj .eq. YY) .and. (up_id    .lt. 0))
 #else
-                if ((i.eq.1).AND.(beta.lt.0.)) then
+            onBoundary = (ni .eq. 1) .or. (ni .eq. XX) .or. (nj .eq. 1) .or. (nj .eq. YY)
 #endif
-                    qsub(i,j) = qsub(i,j) - qqsub
-                    QSUBDRY(i,j) = QSUBDRY(i,j) - qqsub
-                    QSUBDRYT = QSUBDRYT - qqsub
-#ifdef MPP_LAND
-                else if ((i.eq.(xx-1)).AND.(beta.gt.0.) &
-                        .and.(right_id.lt.0) ) then
-#else
-                else if ((i.eq.(xx-1)).AND.(beta.gt.0.)) then
-#endif
-                    qsub(i+1,j) = qsub(i+1,j) + qqsub
-                    QSUBDRY(i+1,j) = QSUBDRY(i+1,j) + qqsub
-                    QSUBDRYT = QSUBDRYT + qqsub
-                end if
+            if (onBoundary) then
+               qsub_tmp(ni,nj)    = qsub_tmp(ni,nj) + qq
+               QSUBDRY_tmp(ni,nj) = QSUBDRY_tmp(ni,nj) + qq
+               QSUBDRYT           = QSUBDRYT + qq
+            endif
+         end do
 
-                998       continue
-
-                !! End loop to route sfc water in x-direction
-        end do
-    end do
+      end do
+   end do
 
 #ifdef MPP_LAND
-    call MPP_LAND_LR_COM(qsub,XX,YY,99)
-    call MPP_LAND_LR_COM(QSUBDRY,XX,YY,99)
+   ! Sum flux contributions written into halo cells back onto their owning tiles
+   call MPP_LAND_COM_REAL8(qsub_tmp,XX,YY,1)
+   call MPP_LAND_COM_REAL8(QSUBDRY_tmp,XX,YY,1)
 #endif
 
-
-    !!! Loop to route water in y-direction
-    do j=1,YY
-        do i=1,XX
-            ! check for boundary grid point?
-            if (j.eq.YY) GOTO 999
-            gsize = dist(i,j,1)
-
-            dzdy= (z(i,j) - z(i,j+1))/gsize
-            beta=soy(i,j) + dzdy + 1E-30
-            if (abs(beta) .lt. 1E-20) beta=1E-20
-            if (beta.lt.0) then
-                !yw            hh=(1-(z(i,j+1)/soldep(i,j)))**nexp
-                hh=(1-(z(i,j+1)/soldep(i,j+1)))**nexp
-                ksat=latksat(i,j+1)
-            else
-                hh=(1-(z(i,j)/soldep(i,j)))**nexp
-                ksat=latksat(i,j)
-            end if
-
-            if (hh .lt. 0.) GOTO 999
-
-            !Err. tan slope          gamma=-1.*((gsize*ksat*soldep(i,j))/nexp)*tan(beta)
-            gamma=-1.*((gsize*ksat*soldep(i,j))/nexp)*beta
-
-            qqsub = gamma * hh
-            qsub(i,j) = qsub(i,j) + qqsub
-            qsub(i,j+1) = qsub(i,j+1) - qqsub
-
-            ! Boundary adjustments
+   qsub = qsub_tmp
+   QSUBDRY = QSUBDRY + QSUBDRY_tmp
 
 #ifdef MPP_LAND
-            if ((j.eq.1).AND.(beta.lt.0.).and.(down_id.lt.0)) then
-#else
-            if ((j.eq.1).AND.(beta.lt.0.)) then
-#endif
-                qsub(i,j) = qsub(i,j) - qqsub
-                QSUBDRY(i,j) = QSUBDRY(i,j) - qqsub
-                QSUBDRYT = QSUBDRYT - qqsub
-#ifdef MPP_LAND
-            else if ((j.eq.(yy-1)).AND.(beta.gt.0.)  &
-                .and. (up_id.lt.0) ) then
-#else
-            else if ((j.eq.(yy-1)).AND.(beta.gt.0.)) then
-#endif
-                qsub(i,j+1) = qsub(i,j+1) + qqsub
-                QSUBDRY(i,j+1) = QSUBDRY(i,j+1) + qqsub
-                QSUBDRYT = QSUBDRYT + qqsub
-            end if
-
-            999       continue
-
-                !! End loop to route sfc water in y-direction
-        end do
-    end do
-
-#ifdef MPP_LAND
-    call MPP_LAND_UB_COM(qsub,XX,YY,99)
-    call MPP_LAND_UB_COM(QSUBDRY,XX,YY,99)
+   call MPP_LAND_COM_REAL(qsub,XX,YY,99)
+   call MPP_LAND_COM_REAL(QSUBDRY,XX,YY,99)
 #endif
 
-    return
-    !DJG------------------------------------------------------------
 end subroutine ROUTE_SUBSURFACE2
-!DJG------------------------------------------------------------
+!===================================================================================================
+
+!===================================================================================================
+! Subroutine Name:
+!   subroutine ROUTE_SUBSURFACE3
+! Author(s)/Contact(s):
+!   WRF-Hydro team, 2026
+! Abstract:
+!   Multi-direction D8 subsurface flow. The total outflow from each cell is computed
+!   exactly as in ROUTE_SUBSURFACE1 (steepest slope, D8 flow width, same water-available
+!   limit), and is then partitioned among all downslope neighbors (of 8) with weights
+!      f_k = beta_k**p / sum(beta_j**p),   beta_k > 0
+!   where beta_k is the hydraulic gradient to neighbor k (terrain slope, or terrain slope
+!   minus water-table-depth gradient, per gradOpt) and p is the slope exponent MFDEXP
+!   (read from HYDROTBL_F; default 4). As p -> infinity this reduces to single-direction
+!   D8; smaller p spreads flow more. Because the weights change smoothly with the
+!   gradients, flow does not switch abruptly between nearly equal neighbors.
+! Usage:
+!   Selected with subrt_option = 3 in hydro.namelist.
+! Notes:
+!  - Only interior cells (2..XX-1, 2..YY-1) act as sources; flux into a cell on the outer
+!    domain boundary is removed as boundary flux (QSUBDRY), as in ROUTE_SUBSURFACE1.
+!  - Weights are computed as (beta_k/beta_max)**p to avoid overflow/underflow at large p.
+!  - The last receiving neighbor gets the remainder of the total, so mass is conserved
+!    exactly.
+!===================================================================================================
+SUBROUTINE ROUTE_SUBSURFACE3(dist, z, latksat, nexp, soldep, mfdexp, &
+                             XX, YY, SO8RT, &
+                             CWATAVAIL, SUBDT, gradOpt, QSUBDRY, QSUBDRYT, qsub)
+#ifdef MPP_LAND
+   use module_mpp_land, only: left_id, down_id, right_id, up_id, &
+                              mpp_land_com_real8, mpp_land_com_real
+#endif
+   use module_hydro_stop, only:HYDRO_stop
+
+   implicit none
+
+   ! Passed variables
+   integer, intent(in) :: XX,YY
+   ! Passed arrays
+   real, intent(in), dimension(XX,YY,9)    :: dist ! distance to neighbor cells (m), 9 = cell area (m2)
+   real, intent(in), dimension(XX,YY)      :: z ! depth to water table (m)
+   real, intent(in), dimension(XX,YY)      :: latksat
+                                              ! lateral saturated hydraulic conductivity (m/s)
+   real, intent(in), dimension(XX,YY)      :: nexp ! latksat decay coefficient
+   real, intent(in), dimension(XX,YY)      :: soldep ! soil depth (m)
+   real, intent(in), dimension(XX,YY)      :: mfdexp ! slope exponent for flow partitioning
+   real, intent(in), dimension(XX,YY,8)    :: SO8RT ! terrain slope in all directions (m/m)
+   real, intent(in), dimension(XX,YY)      :: CWATAVAIL ! water available for routing (m)
+   real, intent(in)                        :: SUBDT ! subsurface routing timestep (s)
+   integer, intent(in)                     :: gradOpt
+                                              ! hydraulic gradient: 1 = terrain slope (kinematic),
+                                              ! 2 = water table (terrain + water-table-depth gradient)
+   real, intent(inout), dimension(XX,YY)   :: QSUBDRY ! subsurface flow at domain boundary (m3/s)
+   real, intent(inout)                     :: QSUBDRYT
+                                              ! total subsurface flow outside of domain (m3/s)
+   real, intent(out), dimension(XX,YY)     :: qsub ! net subsurface flow into cell (m3/s)
+
+   ! Neighbor offsets, N first and clockwise (same order as SO8RT and dist)
+   integer, parameter :: nbDI(8) = (/ 0, 1, 1, 1, 0, -1, -1, -1 /)
+   integer, parameter :: nbDJ(8) = (/ 1, 1, 0, -1, -1, -1, 0, 1 /)
+
+   ! Local variables
+   integer :: i, j, k, ni, nj, kmax, klast
+   real    :: betaK(8) ! hydraulic gradient to each neighbor (m/m)
+   real    :: beta ! steepest gradient (m/m)
+   real    :: hh, ksat, gamma, width, waterToRoute
+   real    :: qqsub ! total outflow from cell (m3/s, negative = out of cell)
+   real*8  :: wgt(8), wsum, qk, qrem
+   logical :: onBoundary
+   real*8, dimension(XX,YY) :: qsub_tmp, QSUBDRY_tmp ! temp trackers for fluxes (m3/s)
+
+   qsub_tmp = 0.
+   QSUBDRY_tmp = 0.
+   qsub = 0.
+
+   do j = 2, YY-1
+      do i = 2, XX-1
+
+         ! Hydraulic gradient to each neighbor
+         do k = 1, 8
+            if (gradOpt .eq. 2) then
+               betaK(k) = SO8RT(i,j,k) - (z(i,j) - z(i+nbDI(k),j+nbDJ(k))) / dist(i,j,k)
+            else
+               betaK(k) = SO8RT(i,j,k)
+            endif
+         end do
+
+         ! Steepest neighbor (first one wins ties, as in ROUTE_SUBSURFACE1)
+         kmax = 1
+         do k = 2, 8
+            if (betaK(k) .gt. betaK(kmax)) kmax = k
+         end do
+         beta = betaK(kmax)
+
+         if (dist(i,j,kmax) .le. 0) then
+            call hydro_stop("In ROUTE_SUBSURFACE3() - dist(i,j,index) is <= zero ")
+         endif
+         if (soldep(i,j) .eq. 0) then
+            call hydro_stop("In ROUTE_SUBSURFACE3() - soldep is = zero")
+         endif
+
+         if (beta .le. 0) cycle  ! no downslope neighbor
+         if (beta .lt. 1E-20) beta = 1E-20
+
+         ! Total outflow: identical to ROUTE_SUBSURFACE1
+         hh = ( 1 - ( z(i,j) / soldep(i,j) ) ) ** nexp(i,j)
+         ksat = latksat(i,j)
+         if (hh .lt. 0.) then
+            print *, "hsub<0 at gridcell...", i, j, hh, z(i,j), soldep(i,j)
+            call hydro_stop("In ROUTE_SUBSURFACE3() - hsub<0 at gridcell ")
+         endif
+         width = dist(i,j,9) / dist(i,j,kmax)
+         gamma = -1.0 * ( (width * ksat * soldep(i,j)) / nexp(i,j) ) * beta
+         qqsub = gamma * hh
+         waterToRoute = ABS(qqsub) / dist(i,j,9) * SUBDT
+         if ( (qqsub .le. 0.0) .and. (CWATAVAIL(i,j) .lt. waterToRoute) ) THEN
+            qqsub = -1.0 * CWATAVAIL(i,j) * dist(i,j,9) / SUBDT
+         endif
+         if (qqsub .ge. 0.) cycle
+
+         ! Partition weights over downslope neighbors
+         wgt = 0.d0
+         klast = 0
+         do k = 1, 8
+            if (betaK(k) .gt. 0.) then
+               wgt(k) = (dble(betaK(k)) / dble(beta)) ** dble(mfdexp(i,j))
+               if (wgt(k) .gt. 0.d0) klast = k
+            endif
+         end do
+         wsum = sum(wgt)
+
+         ! Remove total from this cell
+         qsub(i,j) = qsub(i,j) + qqsub
+
+         ! Distribute to neighbors (qqsub negative = out of cell (i,j));
+         ! the last receiver gets the remainder so the shares sum exactly to qqsub
+         qrem = dble(qqsub)
+         do k = 1, 8
+            if (wgt(k) .le. 0.d0) cycle
+            if (k .eq. klast) then
+               qk = qrem
+            else
+               qk = dble(qqsub) * (wgt(k) / wsum)
+               qrem = qrem - qk
+            endif
+            ni = i + nbDI(k)
+            nj = j + nbDJ(k)
+            qsub_tmp(ni,nj) = qsub_tmp(ni,nj) - qk
+
+            ! Flux into a cell on the outer domain boundary leaves the domain
+#ifdef MPP_LAND
+            onBoundary = ((ni .eq. XX) .and. (right_id .lt. 0)) .or. &
+                         ((ni .eq. 1)  .and. (left_id  .lt. 0)) .or. &
+                         ((nj .eq. 1)  .and. (down_id  .lt. 0)) .or. &
+                         ((nj .eq. YY) .and. (up_id    .lt. 0))
+#else
+            onBoundary = (ni .eq. 1) .or. (ni .eq. XX) .or. (nj .eq. 1) .or. (nj .eq. YY)
+#endif
+            if (onBoundary) then
+               qsub_tmp(ni,nj)    = qsub_tmp(ni,nj) + qk
+               QSUBDRY_tmp(ni,nj) = QSUBDRY_tmp(ni,nj) + qk
+               QSUBDRYT           = QSUBDRYT + qk
+            endif
+         end do
+
+      end do
+   end do
+
+#ifdef MPP_LAND
+   ! Sum flux contributions written into halo cells back onto their owning tiles
+   call MPP_LAND_COM_REAL8(qsub_tmp,XX,YY,1)
+   call MPP_LAND_COM_REAL8(QSUBDRY_tmp,XX,YY,1)
+#endif
+
+   qsub = qsub + qsub_tmp
+   QSUBDRY = QSUBDRY + QSUBDRY_tmp
+
+#ifdef MPP_LAND
+   call MPP_LAND_COM_REAL(qsub,XX,YY,99)
+   call MPP_LAND_COM_REAL(QSUBDRY,XX,YY,99)
+#endif
+
+end subroutine ROUTE_SUBSURFACE3
+!===================================================================================================

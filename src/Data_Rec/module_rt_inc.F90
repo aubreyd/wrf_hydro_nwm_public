@@ -254,10 +254,15 @@ module module_rt_inc
   !!! define land surface grid variables
       REAL,    allocatable, DIMENSION(:,:,:) :: SMC,STC,SH2OX
       REAL,    allocatable, DIMENSION(:,:)   :: SMCMAX1,SMCWLT1,SMCREF1
+      ! Per-layer soil moisture limits passed from the LSM (used when soilprops_lsm is true,
+      ! i.e. rt_soilprops = 2 and the LSM provides per-layer values)
+      REAL,    allocatable, DIMENSION(:,:,:) :: SMCMAX_LSM,SMCWLT_LSM,SMCREF_LSM
+      LOGICAL :: soilprops_lsm = .false.
       INTEGER, allocatable, DIMENSION(:,:)   :: VEGTYP
       REAL, allocatable, DIMENSION(:,:)      :: OV_ROUGH2d
       !REAL,    allocatable, DIMENSION(:)   :: SLDPTH
       REAL,    allocatable, DIMENSION(:,:)   :: NEXP
+      REAL,    allocatable, DIMENSION(:,:)   :: MFDEXP ! multi-direction D8 slope exponent (subrt_option = 3)
 
 !!! define constant/parameter
     real ::   ov_rough(50)!, ZSOIL(100) ! ZSOIL moved to subsurface properties module

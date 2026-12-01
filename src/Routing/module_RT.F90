@@ -63,7 +63,8 @@ CONTAINS
       call rt_domain(did)%subsurface%init(ixrt, jxrt, nsoil, rt_domain(did)%overland)
 
       ! allocate susurface static data structure
-      call rt_domain(did)%subsurface_static%init(ixrt, jxrt, nsoil, nlst(did)%DT, nlst(did)%rt_option)
+      call rt_domain(did)%subsurface_static%init(ixrt, jxrt, nsoil, nlst(did)%DT, nlst(did)%subrt_option, &
+           nlst(did)%subrt_gradient, nlst(did)%subrt_wtable)
 
       ! allocate subsurface input structure
       call rt_domain(did)%subsurface_output%init(ixrt, jxrt, rt_domain(did)%overland%control%infiltration_excess)
@@ -254,6 +255,13 @@ CONTAINS
             rt_domain(did)%SMCWLT1   = 0.0
   allocate( rt_domain(did)%SMCREF1  (IX,JX) )
             rt_domain(did)%SMCREF1   = 0.0
+  allocate( rt_domain(did)%SMCMAX_LSM (IX,JX,NSOIL) )
+  allocate( rt_domain(did)%SMCREF_LSM (IX,JX,NSOIL) )
+  allocate( rt_domain(did)%SMCWLT_LSM (IX,JX,NSOIL) )
+            rt_domain(did)%SMCMAX_LSM = 0.0
+            rt_domain(did)%SMCREF_LSM = 0.0
+            rt_domain(did)%SMCWLT_LSM = 0.0
+            rt_domain(did)%soilprops_lsm = .false.
   allocate( rt_domain(did)%VEGTYP   (IX,JX) )
             rt_domain(did)%VEGTYP    = 0
 
@@ -288,6 +296,8 @@ CONTAINS
 
   allocate( rt_domain(did)%NEXP   (IX,JX) )
             rt_domain(did)%NEXP    = 1.0
+  allocate( rt_domain(did)%MFDEXP (IX,JX) )
+            rt_domain(did)%MFDEXP  = 4.0
 
   end if ! neither channel_only nor channelBucket_only
 
@@ -1115,7 +1125,7 @@ subroutine LandRT_ini(did)
            rt_domain(did)%overland%properties%surface_slope_x(i,j)=(rt_domain(did)%ELRT(i,j)-rt_domain(did)%ELRT(i+1,j))/rt_domain(did)%overland%properties%distance_to_neighbor(i,j,3)
            rt_domain(did)%overland%properties%surface_slope_y(i,j)=(rt_domain(did)%ELRT(i,j)-rt_domain(did)%ELRT(i,j+1))/rt_domain(did)%overland%properties%distance_to_neighbor(i,j,1)
            !DJG Introduce reduction in retention depth as a linear function of terrain slope
-           if (nlst(did)%RT_OPTION.eq.2) then
+           if (nlst(did)%OVRT_OPTION.eq.2) then
               if (rt_domain(did)%overland%properties%surface_slope_x(i,j).gt.rt_domain(did)%overland%properties%surface_slope_y(i,j)) then
                  Vmax=rt_domain(did)%overland%properties%surface_slope_x(i,j)
               else
@@ -1202,7 +1212,7 @@ subroutine LandRT_ini(did)
            end if
 
            !DJG Introduce reduction in retention depth as a linear function of terrain slope
-           if (nlst(did)%RT_OPTION.eq.1) then
+           if (nlst(did)%OVRT_OPTION.eq.1) then
               if (Vmax.gt.0.75) then
                  rt_domain(did)%overland%properties%retention_depth(i,j)=0.
               else

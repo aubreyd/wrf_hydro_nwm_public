@@ -560,9 +560,11 @@ The method used to calculate the lateral flow of saturated soil moisture
 employs a quasi three-dimensional flow representation, which include the
 effects of topography, saturated soil depth (in this case layers), and
 saturated hydraulic conductivity. Hydraulic gradients are approximated
-as the slope of the water table between adjacent grid cells in the x-
-and y-directions or in an eight direction (D8) steepest descent
-methodology that is specified by the user in the model namelist. In each
+either by the terrain slope (kinematic, ``subrt_gradient = 1``, the default)
+or by the slope of the water table (``subrt_gradient = 2``) between adjacent
+grid cells, in the x- and y-directions or in an eight direction (D8) steepest
+descent methodology that is specified by the user with ``subrt_option`` in
+:file:`hydro.namelist` (1 = D8 steepest descent, 2 = 2-dimensional). In each
 cell, the flux of water from one cell to its down-gradient neighbor on
 each timestep is approximated as a steady-state solution. The looping
 structure through the model grid performs flux calculations separately
@@ -583,7 +585,11 @@ flow at time `t` can be calculated as:
 
 where, `q_{i,j}` is the flow rate from cell `(i,j)`, `T_{i,j}` is the
 transmissivity of cell `(i,j)`, `\beta_{i,j}` is the water table slope and
-`w_{i,j}` is the width of the cell which is fixed for a regular grid.
+`w_{i,j}` is the flow width, computed as the cell area divided by the
+flow length to the receiving neighbor. On a square grid this is the cell
+width for flow to a side neighbor and the cell width divided by
+`\sqrt{2}` for diagonal flow in the steepest descent (D8) method (the
+spacing between adjacent diagonal flow paths).
 `\beta_{i,j}` is calculated as the difference in water table depths between
 two adjacent grid cells divided by the grid spacing. The method by which
 the water table depth is determined is provided below. Transmissivity is
@@ -668,12 +674,31 @@ has no explicit information on soil layer structure, as the method treats
 the soil as a single homogeneous column (with an assumed exponential decay of
 saturated hydraulic conductivity). Therefore, changes in water table
 depth (`\Delta z`) need to be remapped to the land surface model soil layers.
-WRF-Hydro specifies the water table depth according to the depth of the
-top of the highest (i.e. nearest to the surface) saturated layer. The
-residual saturated water above the uppermost, saturated soil layer is
-then added to the overall soil water content of the overlying
-unsaturated layer. This computational structure requires accounting
-steps to be performed prior to calculating `Q_{net}`.
+Soil layers at or above field capacity (``SMCREF``), contiguous from the
+bottom of the soil column, are treated as the saturated zone, and the water
+above field capacity in those layers is available for lateral routing. By
+default (``subrt_wtable = 2``) the water table depth is computed continuously
+from that mobile water, by expressing it as an equivalent saturated thickness:
+
+.. rst-class:: center
+.. math::
+
+   z_{i,j} = D_{i,j} - \sum_{k} \frac{\theta_{k} - \theta_{ref,k}}{\theta_{max,k} - \theta_{ref,k}} \Delta z_{k}
+
+where the sum is over the saturated layers, `\theta` is the soil moisture,
+`\theta_{ref}` and `\theta_{max}` are the field capacity and porosity, and
+`\Delta z_{k}` is the layer thickness. The water table then changes smoothly
+with storage. With ``subrt_wtable = 1`` (the method used prior to this option),
+the water table depth is the depth of the top of the highest (i.e. nearest to
+the surface) saturated layer, so it changes in steps of a full layer thickness;
+in that case the lateral saturated hydraulic conductivity is additionally scaled
+by the wetness of the bottom soil layer, from 0 at field capacity to 1 at
+saturation, so that lateral flow tapers off as the soil drains. That scaling is
+not applied with the continuous water table, whose saturated thickness already
+decreases as the soil drains. In both cases, lateral inflow is added to the saturated layers from the bottom
+up, and any residual is passed to the surface as infiltration excess. This
+computational structure requires accounting steps to be performed prior to
+calculating `Q_{net}`.
 
 Given the timescale for groundwater movement and limitations in the
 model structure there is significant uncertainty in the time it takes to
@@ -688,8 +713,35 @@ parameter file). See Appendices :ref:`section-a6` and :ref:`section-a7` for a
 description of :file:`GENPARM.TBL` and :file:`soil_properties.nc`.
 
 .. note::
-   Currently subsurface routing is only supported in the steepest slope (D8) formulation.
-   The 2-dimensional solution will be reactivated in a future release.
+   Subsurface routing defaults to the steepest slope (D8) formulation (``subrt_option = 1``).
+   The 2-dimensional formulation (``subrt_option = 2``) computes flow across the four
+   faces (N, E, S, W) of each cell using the head gradient across the face and the
+   transmissivity of the upwind cell, limiting each cell's total outflow to its water
+   available for routing. The multi-direction D8 formulation (``subrt_option = 3``)
+   computes the same total outflow from each cell as the D8 formulation, and splits it
+   among all downslope neighbors (of 8) with weights proportional to `\beta_k^p`, where
+   `\beta_k` is the hydraulic gradient to neighbor `k` and `p` is the slope exponent
+   ``MFDEXP`` (a calibratable parameter in :file:`hydro2dtbl.nc`, default 4). As `p`
+   increases the method approaches single-direction D8; smaller values spread flow
+   more evenly. ``subrt_option`` is independent of ``ovrt_option``, which controls
+   overland routing.
+
+   The hydraulic gradient used by either formulation is set with ``subrt_gradient``.
+   The default (``subrt_gradient = 1``) uses the terrain slope, so flow directions are
+   fixed by the terrain (a kinematic approximation). ``subrt_gradient = 2`` uses the
+   terrain slope adjusted by the water-table-depth gradient and re-evaluates flow
+   directions every timestep. With the layer-based water table (``subrt_wtable = 1``)
+   the water table depth changes in discrete jumps, which can cause flow to oscillate
+   between timesteps in low-relief terrain or with high lateral conductivity; the
+   continuous water table (``subrt_wtable = 2``, the default) avoids these jumps.
+
+   ``subrt_gradient = 2`` is not recommended with the D8 formulation
+   (``subrt_option = 1``). Because D8 sends all of a cell's flow to its single
+   steepest neighbor, and that flow raises the neighbor's water table, cells with
+   two nearly equal downslope neighbors can switch receivers every timestep, even
+   with the continuous water table. The 2-dimensional and multi-direction D8
+   formulations distribute flow across all downslope neighbors and do not have this
+   problem.
 
 .. rubric:: Relevant code modules:
 
@@ -719,12 +771,20 @@ description of :file:`GENPARM.TBL` and :file:`soil_properties.nc`.
 -  ``LKSATFAC`` in :file:`Fulldom_hires.nc` - Multiplier on saturated hydraulic
    conductivity in lateral flow direction.
 
+-  ``smcmax``, ``smcref``, ``smcwlt`` in :file:`soil_properties.nc` - Per-layer soil
+   moisture limits used on the routing grid when ``rt_soilprops = 2`` (the default) and
+   Noah-MP is compiled with ``SPATIAL_SOIL=1``
+
 -  ``SATDK``, ``SMCMAX``, ``SMCREF`` in :file:`HYDRO.TBL` or :file:`hydro2dtbl.nc` - Soil properties
    (saturated hydraulic conductivity, porosity, field capacity) used in
    lateral flow routing.
 
 -  ``NEXP`` in :file:`hydro2dtbl.nc` - Local power law exponent that
    dictates the rate of decay of saturated hydraulic conductivity with depth.
+
+-  ``MFDEXP`` in :file:`hydro2dtbl.nc` - Slope exponent for partitioning subsurface
+   flow among downslope neighbors with the multi-direction D8 option
+   (``subrt_option = 3``). Optional; defaults to 4.
 
 .. _section-3.5:
 
@@ -889,7 +949,8 @@ OVROUGHRT = 1 / ((1/0.02)*impervfrac + (1/OVROUGHRT)*(1-impervfrac))
 
 -  ``DTRT_TER`` - Overland routing grid time step
 
--  ``rt_option`` - Overland flow routing option (steepest descent or 2-dimensional)
+-  ``ovrt_option`` - Overland flow routing option (steepest descent or 2-dimensional);
+   previously named ``rt_option``, which is deprecated but still accepted
 
 .. rubric:: Relevant domain and parameter files/variables:
 

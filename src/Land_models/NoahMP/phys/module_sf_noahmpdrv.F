@@ -55,6 +55,17 @@ MODULE module_sf_noahmpdrv
 
 !
 CONTAINS
+
+  LOGICAL FUNCTION NOAHMP_URBAN_VEGTYPE(VEGTYP)
+    ! Urban cell, as in the legacy URBAN_FLAG: the table urban type plus the
+    ! low/high density residential and high intensity industrial types 31-33.
+    ! Needs the Noah-MP tables (read in NOAHMP_INIT).
+    IMPLICIT NONE
+    INTEGER, INTENT(IN) :: VEGTYP
+    NOAHMP_URBAN_VEGTYPE = (VEGTYP == NoahmpIO_sub%ISURBAN_TABLE .or. &
+                            VEGTYP == 31 .or. VEGTYP == 32 .or. VEGTYP == 33)
+  END FUNCTION NOAHMP_URBAN_VEGTYPE
+
 !
   SUBROUTINE noahmplsm(ITIMESTEP,        YR,   JULIAN,   COSZIN,   XLATIN,  & ! IN : Time/Space-related
                   DZ8W,       DT,       DZS,    NSOIL,       DX,            & ! IN : Model configuration
@@ -1005,10 +1016,7 @@ CONTAINS
           SOILTYP = 7
        ENDIF
 
-       ! Urban cell, as in the legacy URBAN_FLAG (urban type plus the low/high
-       ! density residential and high intensity industrial types 31-33)
-       URBAN_CELL = (VEGTYP == NoahmpIO_sub%ISURBAN_TABLE .or. &
-                     VEGTYP == 31 .or. VEGTYP == 32 .or. VEGTYP == 33)
+       URBAN_CELL = NOAHMP_URBAN_VEGTYPE(VEGTYP)
 
        ! Porosity used by the bridge itself (SOILSAT outputs and the Crocus
        ! melt-out clamp), as the legacy parameters%smcmax was: spatial or table

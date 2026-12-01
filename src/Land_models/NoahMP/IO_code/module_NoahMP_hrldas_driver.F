@@ -1,7 +1,7 @@
 module module_NoahMP_hrldas_driver
 
   USE module_hrldas_netcdf_io
-  USE module_sf_noahmpdrv, only: noahmp_init, noahmplsm, noahmp_wtable_mmf, &
+  USE module_sf_noahmpdrv, only: noahmp_init, noahmplsm, noahmp_wtable_mmf, NOAHMP_URBAN_VEGTYPE, &
                                  SNICAR_STATE, SNICAR_STATE_INIT, SNICAR_MASSCONC_INIT, &
                                  NUM_SNICAR_RST_VARS, SNICAR_RST_NAMES
   USE module_date_utilities
@@ -449,6 +449,11 @@ module module_NoahMP_hrldas_driver
      integer :: isnicar
      integer, parameter :: did=1
      integer :: khour
+#if defined(WRF_HYDRO) && defined(SPATIAL_SOIL)
+     ! per-layer soil moisture limits passed to routing
+     real, allocatable, dimension(:,:,:) :: smcmax_hyd, smcref_hyd, smcwlt_hyd
+     integer :: ii_hyd, jj_hyd
+#endif
      type(state_type), intent(out) :: state
 
     ! initilization for stand alone parallel code.
@@ -1696,6 +1701,31 @@ module module_NoahMP_hrldas_driver
       endif
 #endif
    endif
+
+#ifdef SPATIAL_SOIL
+   ! Pass per-layer soil moisture limits to routing (used when rt_soilprops = 2).
+   ! Apply the same IMPERV_OPTION = 9 urban override the Noah-MP bridge applies
+   ! (module_sf_noahmpdrv) so that routing sees the values the LSM actually uses.
+   allocate( smcmax_hyd(XSTART:XEND,1:NSOIL,YSTART:YEND) )
+   allocate( smcref_hyd(XSTART:XEND,1:NSOIL,YSTART:YEND) )
+   allocate( smcwlt_hyd(XSTART:XEND,1:NSOIL,YSTART:YEND) )
+   smcmax_hyd = SMCMAX_3D(:,1:NSOIL,:)
+   smcref_hyd = SMCREF_3D(:,1:NSOIL,:)
+   smcwlt_hyd = SMCWLT_3D(:,1:NSOIL,:)
+   if (IOPT_IMPERV .eq. 9) then
+      do jj_hyd = YSTART, YEND
+         do ii_hyd = XSTART, XEND
+            if (NOAHMP_URBAN_VEGTYPE(IVGTYP(ii_hyd,jj_hyd))) then
+               smcmax_hyd(ii_hyd,:,jj_hyd) = 0.45
+               smcref_hyd(ii_hyd,:,jj_hyd) = 0.42
+               smcwlt_hyd(ii_hyd,:,jj_hyd) = 0.40
+            endif
+         end do
+      end do
+   endif
+   call hrldas_drv_HYDRO_soilprops(smcmax_hyd, smcref_hyd, smcwlt_hyd, ix, jx, NSOIL)
+   deallocate(smcmax_hyd, smcref_hyd, smcwlt_hyd)
+#endif
 
 call get_iocflag(1, io_config_outputs)
 call get_rstrt_swc(1, reset_flag)

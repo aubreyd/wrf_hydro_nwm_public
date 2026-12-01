@@ -117,7 +117,7 @@ module config_base
      integer :: channel_only, channelBucket_only
      integer :: output_channelBucket_influx ! used for FORCE_TYPE 9 and 10
 
-     integer:: RT_OPTION, CHANRTSWCRT, channel_option, &
+     integer:: OVRT_OPTION, CHANRTSWCRT, channel_option, &
           SUBRTSWCRT,OVRTSWCRT,AGGFACTRT, &
           GWBASESWCRT,  GW_RESTART,RSTRT_SWC,TERADJ_SOLAR, &
           sys_cpl, gwChanCondSw, GwPreCycles, GwSpinCycles, GwPreDiagInterval, &
@@ -181,6 +181,11 @@ module config_base
      integer            :: bucket_loss
      integer            :: imperv_adj
      integer            :: TDRAINRT = 0  ! tile drainage to channels (Noah-MP TILE_DRAINAGE_OPTION > 0)
+     integer            :: subrt_option ! subsurface routing: 1 = steepest descent (D8), 2 = 2-D (x/y faces),
+                                        ! 3 = multi-direction D8 (D8 total split by slope**MFDEXP)
+     integer            :: subrt_gradient ! subsurface hydraulic gradient: 1 = terrain slope (kinematic), 2 = water table
+     integer            :: subrt_wtable ! subsurface water table depth: 1 = top of saturated layer, 2 = continuous from storage
+     integer            :: rt_soilprops ! routing soil moisture limits: 1 = 2-D routing table, 2 = LSM per-layer values when available
 
      logical            :: channel_bypass = .FALSE.
 
@@ -404,11 +409,31 @@ contains
       call hydro_stop('hydro.namelist ERROR: TDRAINRT = 1 requires reach-based routing (UDMP_OPT = 1)')
    endif
 
-   if ((self%OVRTSWCRT .eq. 1 ) .or. (self%SUBRTSWCRT .eq. 1) ) then
-      if( (self%rt_option .lt. 1 ) .or. (self%rt_option .gt. 2) ) then
-      !if(self%rt_option .ne. 1) then
-         call hydro_stop('hydro.namelist ERROR: Invalid rt_option specified')
+   if (self%OVRTSWCRT .eq. 1) then
+      if( (self%ovrt_option .lt. 1 ) .or. (self%ovrt_option .gt. 2) ) then
+         call hydro_stop('hydro.namelist ERROR: Invalid ovrt_option specified')
       endif
+   endif
+
+   if (self%SUBRTSWCRT .eq. 1) then
+      if ((self%subrt_option .lt. 1) .or. (self%subrt_option .gt. 3)) then
+         call hydro_stop('hydro.namelist ERROR: Invalid subrt_option specified')
+      endif
+      if ((self%subrt_gradient .lt. 1) .or. (self%subrt_gradient .gt. 2)) then
+         call hydro_stop('hydro.namelist ERROR: Invalid subrt_gradient specified')
+      endif
+      if ((self%subrt_wtable .lt. 1) .or. (self%subrt_wtable .gt. 2)) then
+         call hydro_stop('hydro.namelist ERROR: Invalid subrt_wtable specified')
+      endif
+      if ((self%subrt_option .eq. 1) .and. (self%subrt_gradient .eq. 2)) then
+         print *, "WARNING: subrt_option = 1 (D8) with subrt_gradient = 2 (water table) is not recommended: ", &
+                  "single-direction flow can alternate between neighbors each timestep. ", &
+                  "Consider subrt_gradient = 1 or subrt_option = 2."
+      endif
+   endif
+
+   if ((self%rt_soilprops .lt. 1) .or. (self%rt_soilprops .gt. 2)) then
+      call hydro_stop('hydro.namelist ERROR: Invalid rt_soilprops specified')
    endif
 
    if ((self%CHANRTSWCRT .lt. 0 ) .or. (self%CHANRTSWCRT .gt. 1) ) then
@@ -561,12 +586,12 @@ contains
     integer ierr
     character(len=512) :: msg
 
-    integer:: RT_OPTION, CHANRTSWCRT, channel_option, &
+    integer:: RT_OPTION, OVRT_OPTION, CHANRTSWCRT, channel_option, &
          SUBRTSWCRT,OVRTSWCRT,AGGFACTRT, &
          GWBASESWCRT,  GW_RESTART,RSTRT_SWC,TERADJ_SOLAR, &
          sys_cpl, rst_typ, rst_bi_in, rst_bi_out, &
          gwChanCondSw, GwPreCycles, GwSpinCycles, GwPreDiagInterval, gwsoilcpl, &
-         UDMP_OPT, io_form_outputs, bucket_loss, imperv_adj, TDRAINRT
+         UDMP_OPT, io_form_outputs, bucket_loss, imperv_adj, TDRAINRT, subrt_option, subrt_gradient, subrt_wtable, rt_soilprops
     real:: DTRT_TER,DTRT_CH,dxrt, gwChanCondConstIn, gwChanCondConstOut, gwIhShift
     character(len=256) :: route_topo_f=""
     character(len=256) :: route_chan_f=""
@@ -646,7 +671,7 @@ contains
          land_spatial_meta_flnm, &
          out_dt, rst_dt, &
          DEEPGWSPIN, SOLVEG_INITSWC, &
-         RT_OPTION, CHANRTSWCRT, channel_option, &
+         RT_OPTION, OVRT_OPTION, CHANRTSWCRT, channel_option, &
          SUBRTSWCRT,OVRTSWCRT,AGGFACTRT, dtrt_ter,dtrt_ch,dxrt,&
          GwSpinCycles, GwPreCycles, GwSpinUp, GwPreDiag, GwPreDiagInterval, gwIhShift, &
          GWBASESWCRT, gwChanCondSw, gwChanCondConstIn, gwChanCondConstOut , &
@@ -658,7 +683,7 @@ contains
          RTOUT_DOMAIN, output_gw, outlake, &
          frxst_pts_out, udmap_file, UDMP_OPT, GWBUCKPARM_file, bucket_loss, &
          io_config_outputs, io_form_outputs, hydrotbl_f, t0OutputFlag, output_channelBucket_influx, imperv_adj, &
-         TDRAINRT
+         TDRAINRT, subrt_option, subrt_gradient, subrt_wtable, rt_soilprops
 
    namelist /reservoir_nlist/ &
       reservoir_persistence_usgs, reservoir_persistence_usace, reservoir_parameter_file, reservoir_usgs_timeslice_path, &
@@ -703,6 +728,12 @@ contains
     reservoir_type_specified = .FALSE.
     imperv_adj = 0
     TDRAINRT = 0
+    subrt_option = 1
+    subrt_gradient = 1
+    subrt_wtable = 2
+    rt_soilprops = 2
+    rt_option = -999
+    ovrt_option = -999
 
 #ifdef WRF_HYDRO_NUDGING
     ! Default values for NUDGING_nlist
@@ -731,6 +762,18 @@ contains
 #endif
     read(12, HYDRO_nlist, iostat=ierr, iomsg=msg)
     if(ierr .ne. 0) call hydro_stop("HYDRO_nlst namelist error in read_rt_nlst: " // trim(msg))
+
+    ! rt_option is the deprecated name for ovrt_option (overland routing option)
+    if (ovrt_option .eq. -999) then
+       if (rt_option .ne. -999) then
+          print *, "WARNING: rt_option is deprecated, please use ovrt_option. Setting ovrt_option = rt_option."
+          ovrt_option = rt_option
+       else
+          ovrt_option = 1
+       end if
+    else if ((rt_option .ne. -999) .and. (rt_option .ne. ovrt_option)) then
+       call hydro_stop("hydro.namelist ERROR: rt_option (deprecated) and ovrt_option are both set and differ")
+    end if
 
     if (lake_option == 3) then
       read(12, reservoir_nlist, iostat=ierr, iomsg=msg)
@@ -859,7 +902,7 @@ contains
     nlst(did)%CHRTOUT_GRID = CHRTOUT_GRID
     nlst(did)%LSMOUT_DOMAIN = LSMOUT_DOMAIN
     nlst(did)%RTOUT_DOMAIN = RTOUT_DOMAIN
-    nlst(did)%RT_OPTION = RT_OPTION
+    nlst(did)%OVRT_OPTION = OVRT_OPTION
     nlst(did)%CHANRTSWCRT = CHANRTSWCRT
     nlst(did)%GW_RESTART  = GW_RESTART
     nlst(did)%RSTRT_SWC   = RSTRT_SWC
@@ -916,6 +959,10 @@ contains
     nlst(did)%channel_loss_option = channel_loss_option
     nlst(did)%imperv_adj = imperv_adj
     nlst(did)%TDRAINRT = TDRAINRT
+    nlst(did)%subrt_option = subrt_option
+    nlst(did)%subrt_gradient = subrt_gradient
+    nlst(did)%subrt_wtable = subrt_wtable
+    nlst(did)%rt_soilprops = rt_soilprops
     ! files
     nlst(did)%route_topo_f = route_topo_f
     nlst(did)%route_chan_f = route_chan_f

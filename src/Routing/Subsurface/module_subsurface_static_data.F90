@@ -7,7 +7,9 @@ module module_subsurface_static_data
     integer :: jxrt
     integer :: nsoil
     real :: dt
-    integer :: rt_option
+    integer :: subrt_option
+    integer :: subrt_gradient ! 1 = terrain slope (kinematic), 2 = water table
+    integer :: subrt_wtable ! 1 = top of saturated layer, 2 = continuous from storage
 
     contains
         procedure :: init => subsurface_static_data_init
@@ -16,14 +18,16 @@ module module_subsurface_static_data
 
     contains
 
-    subroutine subsurface_static_data_init(this, ixrt, jxrt, nsoil, dt, rt_option)
+    subroutine subsurface_static_data_init(this, ixrt, jxrt, nsoil, dt, subrt_option, subrt_gradient, subrt_wtable)
         implicit none
         class(subsurface_static_interface), intent(inout) :: this ! the type object being initialized
         integer, intent(in) :: ixrt                     ! x routing grid size
         integer, intent(in) :: jxrt                     ! y routing grid size
         integer, intent(in) :: nsoil                    ! nsoil
         real, intent(in) :: dt
-        integer, intent(in) :: rt_option
+        integer, intent(in) :: subrt_option
+        integer, intent(in) :: subrt_gradient
+        integer, intent(in) :: subrt_wtable
 
         logical :: allocation_error = .false.
 
@@ -31,7 +35,9 @@ module module_subsurface_static_data
         this%jxrt = jxrt
         this%nsoil = nsoil
         this%dt = dt
-        this%rt_option = rt_option
+        this%subrt_option = subrt_option
+        this%subrt_gradient = subrt_gradient
+        this%subrt_wtable = subrt_wtable
 
         if ( allocation_error ) &
             write(0,*) "attempt to allocate data in members of subsurface io structure&
