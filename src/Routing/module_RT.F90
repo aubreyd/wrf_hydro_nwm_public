@@ -217,7 +217,8 @@ CONTAINS
      !!rt_domain(did)%overland%streams_and_lakes%surface_water_to_lake= 0.0                                               ! moved to overland%streams_and_lakes
      allocate( rt_domain(did)%LAKE_INFLORT_TS(IXRT,JXRT) )
      allocate( rt_domain(did)%LAKE_INFLORT_DUM(IXRT,JXRT) )
-     rt_domain(did)%LAKE_INFLORT_DUM= 0.0
+     rt_domain(did)%LAKE_INFLORT_TS = 0.0
+     rt_domain(did)%LAKE_INFLORT_DUM = 0.0
      allocate( rt_domain(did)%LATVAL (ixrt,jxrt) )
      allocate( rt_domain(did)%LONVAL (ixrt,jxrt) )
      rt_domain(did)%LONVAL = 0.0
@@ -377,10 +378,10 @@ CONTAINS
         allocate( rt_domain(did)%LAKEMAXH(NLAKES) )
         allocate( rt_domain(did)%ELEVLAKE(NLAKES) )
         allocate( rt_domain(did)%WEIRH(NLAKES) )
-        allocate( rt_domain(did)%WEIRC(NLAKES) )
+        allocate( rt_domain(did)%WEIRC(365, NLAKES) )
         allocate( rt_domain(did)%WEIRL(NLAKES) )
         allocate( rt_domain(did)%DAML(NLAKES) )
-        allocate( rt_domain(did)%ORIFICEC(NLAKES) )
+        allocate( rt_domain(did)%ORIFICEC(365, NLAKES) )
         allocate( rt_domain(did)%ORIFICEA(NLAKES) )
         allocate( rt_domain(did)%ORIFICEE(NLAKES) )
 
@@ -806,6 +807,11 @@ subroutine LandRT_ini(did)
            rt_domain(did)%gageMiss                                   )
    end if
 
+   ! Zero ChannK here when the option is off so the namelist actually controls the physics.
+   if (nlst(did)%channel_loss_option .le. 0) then
+      rt_domain(did)%ChannK = 0.0
+   end if
+
    NLAKES_total = rt_domain(did)%NLAKES
 
    do lake_index = 1, NLAKES_total
@@ -844,11 +850,11 @@ subroutine LandRT_ini(did)
                      rt_domain(did)%RESHT(lake_index),            &
                      rt_domain(did)%HRZAREA(lake_index),          &
                      rt_domain(did)%WEIRH(lake_index),            &
-                     rt_domain(did)%WEIRC(lake_index),            &
+                     rt_domain(did)%WEIRC(:, lake_index),         &
                      rt_domain(did)%WEIRL(lake_index),            &
                      rt_domain(did)%DAML(lake_index),             &
                      rt_domain(did)%ORIFICEE(lake_index),         &
-                     rt_domain(did)%ORIFICEC(lake_index),         &
+                     rt_domain(did)%ORIFICEC(:, lake_index),      &
                      rt_domain(did)%ORIFICEA(lake_index),         &
                      rt_domain(did)%LAKEMAXH(lake_index),         &
                      rt_domain(did)%LAKEIDM(lake_index),          &
@@ -859,11 +865,11 @@ subroutine LandRT_ini(did)
                     rt_domain(did)%RESHT(lake_index),                  &
                     rt_domain(did)%HRZAREA(lake_index),                &
                     rt_domain(did)%WEIRH(lake_index),                  &
-                    rt_domain(did)%WEIRC(lake_index),                  &
+                    rt_domain(did)%WEIRC(:, lake_index),               &
                     rt_domain(did)%WEIRL(lake_index),                  &
                     rt_domain(did)%DAML(lake_index),                   &
                     rt_domain(did)%ORIFICEE(lake_index),               &
-                    rt_domain(did)%ORIFICEC(lake_index),               &
+                    rt_domain(did)%ORIFICEC(:, lake_index),            &
                     rt_domain(did)%ORIFICEA(lake_index),               &
                     rt_domain(did)%LAKEMAXH(lake_index),               &
                     rt_domain(did)%ELEVLAKE(lake_index),               &
@@ -881,11 +887,11 @@ subroutine LandRT_ini(did)
                     rt_domain(did)%RESHT(lake_index),                   &
                     rt_domain(did)%HRZAREA(lake_index),                 &
                     rt_domain(did)%WEIRH(lake_index),                   &
-                    rt_domain(did)%WEIRC(lake_index),                   &
+                    rt_domain(did)%WEIRC(:, lake_index),                &
                     rt_domain(did)%WEIRL(lake_index),                   &
                     rt_domain(did)%DAML(lake_index),                    &
                     rt_domain(did)%ORIFICEE(lake_index),                &
-                    rt_domain(did)%ORIFICEC(lake_index),                &
+                    rt_domain(did)%ORIFICEC(:, lake_index),             &
                     rt_domain(did)%ORIFICEA(lake_index),                &
                     rt_domain(did)%LAKEMAXH(lake_index),                &
                     rt_domain(did)%ELEVLAKE(lake_index),                &
