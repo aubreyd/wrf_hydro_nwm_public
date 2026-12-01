@@ -29,7 +29,7 @@ integer, parameter :: numLdasVars_tile_off = 127 ! last MMF variable; 128 is til
 integer, parameter :: numRtDomainVars = 5
 integer, parameter :: numLakeVars = 2
 integer, parameter :: numChGrdVars = 1
-integer, parameter :: numLsmVars = 14
+integer, parameter :: numLsmVars = 5
 integer, parameter :: numChObsVars = 1
 integer, parameter :: numGwVars = 4
 integer :: i
@@ -215,6 +215,7 @@ type rtDomainMeta
    character (len=64), dimension(numRtDomainVars) :: longName  ! Long names for each variable.
    character (len=64), dimension(numRtDomainVars) :: units ! Units for each variable.
    character (len=64), dimension(numRtDomainVars) :: coordNames ! Coordinate names for each variable.
+   integer, dimension(numRtDomainVars) :: numLev ! Number of levels for each variable.
    integer(kind=4), dimension(numRtDomainVars) :: validMinComp ! Valid min (after conversion to integer)
    integer(kind=4), dimension(numRtDomainVars) :: validMaxComp ! Valid max (after conversion to integer)
    real*8, dimension(numRtDomainVars) :: validMinDbl ! Valid minimum (before conversion to integer)
@@ -1366,6 +1367,8 @@ subroutine initLdasDict(ldasOutDict,procId,diagFlag)
                             1,1,1, &                !125-127
                             1]                      !128
    ldasOutDict%numLev(107:116) = ldasOutDict%act_lev ! Set crocus levels to number from namelist
+   ! SOIL_T, SOIL_W, SOIL_M have one level per soil layer (NSOIL from the namelist)
+   ldasOutDict%numLev([60,61,63]) = ldasOutDict%numSoilLayers
 
    ldasOutDict%missingReal(:) = [-9999.0,-9999.0,-9999.0,-9999.0,-9999.0, & !1-5
                                  -9999.0,-9999.0,-9999.0, -999.0,-9999.0, & !6-10
@@ -1835,6 +1838,7 @@ subroutine initRtDomainDict(rtDomainDict,procId,diagFlag)
    rtDomainDict%addOffset(:) = [0.0,0.0,0.0,0.0,0.0]
    rtDomainDict%outFlag(:) = [0,0,0,0,0]
    rtDomainDict%timeZeroFlag(:) = [1,1,1,1,1]
+   rtDomainDict%numLev(:) = [1,1,1,1,rtDomainDict%numSoilLayers]
    rtDomainDict%missingReal(:) = [-9999.0,-9999.0,-9999.0,-9999.0,-9999.0]
    rtDomainDict%fillReal(:) = [-9999.0,-9999.0,-9999.0,-9999.0,-9999.0]
    rtDomainDict%validMinDbl(:) = [0.0d0, 0.0d0, 0.0d0, -1000000.0d0, 0.0d0]
@@ -2569,40 +2573,31 @@ subroutine initLsmOutDict(lsmOutDict,procId,diagFlag)
 
    endif
 
-   lsmOutDict%varNames(:) = [character(len=64) :: "stc1","smc1","sh2ox1","stc2",&
-                             "smc2","sh2ox2","stc3","smc3","sh2ox3","stc4",&
-                             "smc4","sh2ox4","infxsrt","sfcheadrt"]
-   lsmOutDict%longName(:) = [character(len=64) :: "Soil temperature in the top layer",&
-                             "Soil moisture in the top layer",&
-                             "Volumetric soil moisture in the top layer",&
-                             "Soil temperature in the second layer",&
-                             "Soil moisture in the second layer",&
-                             "Volumetric soil moisture in the second layer",&
-                             "Soil temperature in the third layer",&
-                             "Soil moisture in the third layer",&
-                             "Volumetric soil moisture in the third layer",&
-                             "Soil temperature in the fourth layer",&
-                             "Soil moisture in the fourth layer",&
-                             "Volumetric soil moisture in the fourth layer",&
-                             "Infiltration excess","Surface head"]
-   lsmOutDict%units(:) = [character(len=64) :: "K","fraction","fraction",&
-                          "K","fraction","fraction","K","fraction",&
-                          "fraction","K","fraction","fraction",&
-                          "mm","mm"]
-   lsmOutDict%scaleFactor(:) = [0.1,0.01,0.01,0.1,0.01,0.01,0.1,0.01,0.01,&
-                                0.1,0.01,0.01,1.0,1.0]
-   lsmOutDict%addOffset(:) = [0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,&
-                              0.0,0.0,0.0,0.0]
-   lsmOutDict%timeZeroFlag(:) = [1,1,1,1,1,1,1,1,1,1,1,1,1,1]
-   lsmOutDict%numLev(:) = [1,1,1,1,1,1,1,1,1,1,1,1,1,1]
-   lsmOutDict%missingReal(:) = [-9999.0,-9999.0,-9999.0,-9999.0,-9999.0,-9999.0,-9999.0,-9999.0,-9999.0,-9999.0,&
-                                -9999.0,-9999.0,-9999.0,-9999.0]
-   lsmOutDict%fillReal(:) = [-9999.0,-9999.0,-9999.0,-9999.0,-9999.0,-9999.0,-9999.0,-9999.0,-9999.0,-9999.0,&
-                             -9999.0,-9999.0,-9999.0,-9999.0]
-   lsmOutDict%validMinDbl(:) = [150.0d0, 0.0d0, 0.0d0, 150.0d0, 0.0d0, 0.0d0, 150.0d0, 0.0d0, 0.0d0, &
-                                 150.0d0, 0.0d0, 0.0d0, 0.0d0, 0.0d0]
-   lsmOutDict%validMaxDbl(:) = [400.0d0, 1.0d0, 1.0d0, 400.0d0, 1.0d0, 1.0d0, 400.0d0, 1.0d0, 1.0d0, &
-                                 400.0d0, 1.0d0, 1.0d0, 100000.0d0, 100000.0d0]
+   lsmOutDict%varNames(:) = [character(len=64) :: "stc", "smc", "sh2ox", &
+                             "infxsrt", "sfcheadrt"]
+   lsmOutDict%longName(:) = [character(len=64) :: "Soil temperature", &
+                             "Total volumetric soil moisture", &
+                             "Liquid volumetric soil moisture", &
+                             "Infiltration excess", &
+                             "Surface head"]
+   lsmOutDict%units(:) = [character(len=64) :: "K", "fraction", "fraction", &
+                          "mm", "mm"]
+   lsmOutDict%scaleFactor(:) = [0.1, 0.01, 0.01, &
+                                1.0, 1.0]
+   lsmOutDict%addOffset(:) = [0.0, 0.0, 0.0, &
+                              0.0, 0.0]
+   lsmOutDict%timeZeroFlag(:) = [1, 1, 1, &
+                                 1, 1]
+   lsmOutDict%numLev(:) = [lsmOutDict%numSoilLayers, lsmOutDict%numSoilLayers, lsmOutDict%numSoilLayers, &
+                           1, 1]
+   lsmOutDict%missingReal(:) = [-9999.0, -9999.0, -9999.0, &
+                                -9999.0, -9999.0]
+   lsmOutDict%fillReal(:) = [-9999.0, -9999.0, -9999.0, &
+                             -9999.0, -9999.0]
+   lsmOutDict%validMinDbl(:) = [150.0d0, 0.0d0, 0.0d0, &
+                                0.0d0, 0.0d0]
+   lsmOutDict%validMaxDbl(:) = [400.0d0, 1.0d0, 1.0d0,  &
+                                100000.0d0, 100000.0d0]
    ! Loop through and calculate missing/fill/min/max values that will be placed
    ! into the NetCDF attributes after scale_factor/add_offset are applied.
    do i=1,numLsmVars

@@ -1519,6 +1519,10 @@ module module_NoahMP_hrldas_driver
                      ,smoiseq  ,smcwtdxy ,rechxy   ,deeprechxy, areaxy ,dx, dy, msftx, msfty,&
                      wtddt    ,stepwtd  ,dtbl  ,qrfsxy ,qspringsxy  ,qslatxy,                  &
                      fdepthxy ,terrain ,riverbedxy ,eqzwt ,rivercondxy ,pexpxy ,rechclim    &
+#ifdef SPATIAL_SOIL
+                    ,smcmax_3d=SMCMAX_3D, bexp_3d=BEXP_3D, psisat_3d=PSISAT_3D               &
+                    ,dksat_3d=DKSAT_3D, dwsat_3d=DWSAT_3D, iopt_imperv=IOPT_IMPERV           &
+#endif
                      )
   else  ! for none restart
 
@@ -1617,6 +1621,10 @@ module module_NoahMP_hrldas_driver
                      ,smoiseq  ,smcwtdxy ,rechxy   ,deeprechxy, areaxy ,dx, dy, msftx, msfty,&
                      wtddt    ,stepwtd  ,dtbl  ,qrfsxy ,qspringsxy  ,qslatxy,                  &
                      fdepthxy ,terrain ,riverbedxy ,eqzwt ,rivercondxy ,pexpxy ,rechclim    &
+#ifdef SPATIAL_SOIL
+                    ,smcmax_3d=SMCMAX_3D, bexp_3d=BEXP_3D, psisat_3d=PSISAT_3D               &
+                    ,dksat_3d=DKSAT_3D, dwsat_3d=DWSAT_3D, iopt_imperv=IOPT_IMPERV           &
+#endif
                      )
 
       TAUSSXY = 0.0   ! Need to be added to _INIT later
@@ -2123,7 +2131,12 @@ end subroutine land_driver_ini
                QLATXY,                                                    &
                IDS,IDE, JDS,JDE, KDS,KDE,                                 &
                IMS,IME, JMS,JME, KMS,KME,                                 &
-               ITS,ITE, JTS,JTE, KTS,KTE )
+               ITS,ITE, JTS,JTE, KTS,KTE                                  &
+#ifdef SPATIAL_SOIL
+              ,SMCMAX_3D=SMCMAX_3D, BEXP_3D=BEXP_3D, PSISAT_3D=PSISAT_3D,  &
+               DKSAT_3D=DKSAT_3D, IOPT_IMPERV=IOPT_IMPERV                 &
+#endif
+               )
 
 #ifdef WRF_HYDRO
 ! Hand MMF groundwater fluxes (m per groundwater step) to WRF-Hydro routing:
@@ -2419,10 +2432,10 @@ subroutine  ldas_output(itime, state)
    !call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,1,float(ZSNOXY(:,-nsnow+1:0,:)),IVGTYP,57)
    call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,3,state%SNICEXY,IVGTYP,58)
    call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,3,state%SNLIQXY,IVGTYP,59)
-   call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,4,TSLB,IVGTYP,60)
-   call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,4,SH2O,IVGTYP,61)
+   call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,NSOIL,TSLB,IVGTYP,60)
+   call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,NSOIL,SH2O,IVGTYP,61)
    call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,3,state%TSNOXY,IVGTYP,62)
-   call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,4,SMOIS,IVGTYP,63)
+   call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,NSOIL,SMOIS,IVGTYP,63)
    call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,1,state%SNOWH,IVGTYP,64)
    call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,1,state%SNOW,IVGTYP,65)
    call output_NoahMP_NWM(trim(noah_lsm%outdir),igrid,noah_lsm%output_timestep,itime,startdate,olddate,ixpar,jxpar,1,QSNOWXY,IVGTYP,66)

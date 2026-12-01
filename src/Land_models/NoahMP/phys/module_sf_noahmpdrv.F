@@ -2166,7 +2166,8 @@ CONTAINS
        its,ite, jts,jte, kts,kte,                &
        smoiseq  ,smcwtdxy ,rechxy   ,deeprechxy, areaxy, dx, dy, msftx, msfty,&     ! Optional groundwater
        wtddt    ,stepwtd  ,dt       ,qrfsxy     ,qspringsxy  , qslatxy    ,  &      ! Optional groundwater
-       fdepthxy ,ht     ,riverbedxy ,eqzwt     ,rivercondxy ,pexpxy  ,rechclim )    ! Optional groundwater
+       fdepthxy ,ht     ,riverbedxy ,eqzwt     ,rivercondxy ,pexpxy  ,rechclim ,  &  ! Optional groundwater
+       smcmax_3d, bexp_3d, psisat_3d, dksat_3d, dwsat_3d, iopt_imperv )                ! Optional per-layer soil
 
   IMPLICIT NONE
 
@@ -2256,6 +2257,14 @@ CONTAINS
     INTEGER,  INTENT(INOUT) , OPTIONAL :: STEPWTD
     REAL, INTENT(IN) , OPTIONAL :: DT, WTDDT
 
+    ! Per-layer soil parameters (SPATIAL_SOIL) and IMPERV_OPTION. When the
+    ! first three are present they replace the soil-type table values in the
+    ! cold-start SMOIS cap and SH2O split, with the column's porosity (see
+    ! COLUMN_SMCMAX_3D); all five are passed on to the MMF initialization.
+    REAL, DIMENSION( ims:ime, 1:NSOIL, jms:jme ), INTENT(IN), OPTIONAL :: SMCMAX_3D, BEXP_3D, PSISAT_3D, &
+                                                                          DKSAT_3D, DWSAT_3D
+    INTEGER, INTENT(IN), OPTIONAL :: IOPT_IMPERV
+
 !jref:start
     REAL, DIMENSION(ims:ime,jms:jme), INTENT(INOUT) :: t2mvxy        !2m temperature vegetation part (k)
     REAL, DIMENSION(ims:ime,jms:jme), INTENT(INOUT) :: t2mbxy        !2m temperature bare ground part (k)
@@ -2266,8 +2275,10 @@ CONTAINS
     REAL, DIMENSION(1:NSOIL)  :: ZSOIL      ! Depth of the soil layer bottom (m) from
     !                                                   the surface (negative)
 
-    REAL                      :: BEXP, SMCMAX, PSISAT
+    REAL, DIMENSION(1:NSOIL)  :: BEXP, SMCMAX, PSISAT
     REAL                      :: FK, masslai,masssai
+    LOGICAL                   :: SPATIAL
+    REAL, DIMENSION( ims:ime, 1:NSOIL, jms:jme ) :: SMCMAX_COL3D   ! column porosity
 
     REAL, PARAMETER           :: BLIM  = 5.5
     REAL, PARAMETER           :: HLICE = 3.335E5
@@ -2332,6 +2343,10 @@ CONTAINS
 
 ! initialize soil liquid water content SH2O
 
+       SPATIAL = PRESENT(SMCMAX_3D) .AND. PRESENT(BEXP_3D) .AND. PRESENT(PSISAT_3D)
+       IF (SPATIAL) CALL COLUMN_SMCMAX_3D(NSOIL, IVGTYP, IOPT_IMPERV, SMCMAX_3D, SMCMAX_COL3D, &
+                                          ims, ime, jms, jme)
+
        DO J = jts , jtf
           DO I = its , itf
 	    IF(IVGTYP(I,J)==NoahmpIO_sub%ISICE_TABLE .AND. XICE(I,J) <= 0.0) THEN
@@ -2345,29 +2360,30 @@ CONTAINS
                 SNOWH(I,J)=SNOW(I,J)*0.01               ! SNOW in mm and SNOWH in m
 	    ELSE
 
-              BEXP   =   NoahmpIO_sub%BEXP_TABLE(ISLTYP(I,J))
-              SMCMAX = NoahmpIO_sub%SMCMAX_TABLE(ISLTYP(I,J))
-              PSISAT = NoahmpIO_sub%PSISAT_TABLE(ISLTYP(I,J))
+              IF (SPATIAL) THEN
+                 BEXP   = BEXP_3D     (I,1:NSOIL,J)
+                 SMCMAX = SMCMAX_COL3D(I,1:NSOIL,J)
+                 PSISAT = PSISAT_3D   (I,1:NSOIL,J)
+              ELSE
+                 BEXP   = NoahmpIO_sub%BEXP_TABLE  (ISLTYP(I,J))
+                 SMCMAX = NoahmpIO_sub%SMCMAX_TABLE(ISLTYP(I,J))
+                 PSISAT = NoahmpIO_sub%PSISAT_TABLE(ISLTYP(I,J))
+              ENDIF
 
               DO NS=1, NSOIL
-	        IF ( SMOIS(I,NS,J) > SMCMAX )  SMOIS(I,NS,J) = SMCMAX
+	        IF ( SMOIS(I,NS,J) > SMCMAX(NS) )  SMOIS(I,NS,J) = SMCMAX(NS)
               END DO
-              IF ( ( BEXP > 0.0 ) .AND. ( SMCMAX > 0.0 ) .AND. ( PSISAT > 0.0 ) ) THEN
-                DO NS=1, NSOIL
-                   IF ( TSLB(I,NS,J) < 273.149 ) THEN    ! Use explicit as initial soil ice
-                      FK=(( (HLICE/(GRAV*(-PSISAT))) *                              &
-                           ((TSLB(I,NS,J)-T0)/TSLB(I,NS,J)) )**(-1/BEXP) )*SMCMAX
-                      FK = MAX(FK, 0.02)
-                      SH2O(I,NS,J) = MIN( FK, SMOIS(I,NS,J) )
-                   ELSE
-                      SH2O(I,NS,J)=SMOIS(I,NS,J)
-                   ENDIF
-                END DO
-              ELSE
-                DO NS=1, NSOIL
-                   SH2O(I,NS,J)=SMOIS(I,NS,J)
-                END DO
-              ENDIF
+              DO NS=1, NSOIL
+                 IF ( ( BEXP(NS) > 0.0 ) .AND. ( SMCMAX(NS) > 0.0 ) .AND. ( PSISAT(NS) > 0.0 ) &
+                      .AND. ( TSLB(I,NS,J) < 273.149 ) ) THEN    ! Use explicit as initial soil ice
+                    FK=(( (HLICE/(GRAV*(-PSISAT(NS)))) *                              &
+                         ((TSLB(I,NS,J)-T0)/TSLB(I,NS,J)) )**(-1/BEXP(NS)) )*SMCMAX(NS)
+                    FK = MAX(FK, 0.02)
+                    SH2O(I,NS,J) = MIN( FK, SMOIS(I,NS,J) )
+                 ELSE
+                    SH2O(I,NS,J)=SMOIS(I,NS,J)
+                 ENDIF
+              END DO
             ENDIF
           ENDDO
        ENDDO
@@ -2485,6 +2501,8 @@ CONTAINS
              STEPWTD = nint(WTDDT*60./DT)
              STEPWTD = max(STEPWTD,1)
 
+             ! Per-layer soil (SPATIAL_SOIL): MMF uses the column's porosity
+             IF (.NOT. (SPATIAL .AND. PRESENT(DKSAT_3D) .AND. PRESENT(DWSAT_3D))) THEN
               CALL groundwater_init ( &
       &       nsoil, zsoil , dzs  ,isltyp, ivgtyp,wtddt , &
       &       fdepthxy, ht, riverbedxy, eqzwt, rivercondxy, pexpxy , areaxy, zwtxy,   &
@@ -2493,6 +2511,18 @@ CONTAINS
       &       ids,ide, jds,jde, kds,kde,                    &
       &       ims,ime, jms,jme, kms,kme,                    &
       &       its,ite, jts,jte, kts,kte                     )
+             ELSE
+              CALL groundwater_init ( &
+      &       nsoil, zsoil , dzs  ,isltyp, ivgtyp,wtddt , &
+      &       fdepthxy, ht, riverbedxy, eqzwt, rivercondxy, pexpxy , areaxy, zwtxy,   &
+      &       rechclim,                                     &
+      &       smois,sh2o, smoiseq, smcwtdxy, deeprechxy, rechxy, qslatxy, qrfsxy, qspringsxy, &
+      &       ids,ide, jds,jde, kds,kde,                    &
+      &       ims,ime, jms,jme, kms,kme,                    &
+      &       its,ite, jts,jte, kts,kte,                    &
+      &       SMCMAX3D=SMCMAX_COL3D, BEXP3D=BEXP_3D, PSISAT3D=PSISAT_3D, &
+      &       DKSAT3D=DKSAT_3D, DWSAT3D=DWSAT_3D )
+             ENDIF
 
           ELSE
              CALL wrf_error_fatal ('Not enough fields to use groundwater option in Noah-MP')
@@ -2616,7 +2646,8 @@ CONTAINS
             &            QSLATXY, QRFSXY, QSPRINGSXY,                  &
             &            ids,ide, jds,jde, kds,kde,                    &
             &            ims,ime, jms,jme, kms,kme,                    &
-            &            its,ite, jts,jte, kts,kte                     )
+            &            its,ite, jts,jte, kts,kte,                    &
+            &            SMCMAX3D, BEXP3D, PSISAT3D, DKSAT3D, DWSAT3D  )
 #ifdef MPP_LAND
   USE module_mpp_land, ONLY : mpp_land_max_int1
 #endif
@@ -2646,9 +2677,17 @@ CONTAINS
                                                            QSLATXY, &
                                                            QRFSXY, &
                                                            QSPRINGSXY
+    ! Per-layer soil parameters (SPATIAL_SOIL; all five or none). SMCMAX3D is
+    ! the column's porosity (COLUMN_SMCMAX_3D). When present, the equilibrium
+    ! profile and the saturated layers below the water table use each layer's
+    ! values, and the deep soil moisture uses the bottom layer's.
+    REAL, DIMENSION( ims:ime, 1:NSOIL, jms:jme ), INTENT(IN), OPTIONAL :: &
+                                     SMCMAX3D, BEXP3D, PSISAT3D, DKSAT3D, DWSAT3D
 ! local
     INTEGER  :: I,J,K,ITER,itf,jtf,NITER,NCOUNT
     REAL :: BEXP,SMCMAX,PSISAT,SMCWLT,DWSAT,DKSAT
+    REAL, DIMENSION(1:NSOIL) :: SMCMAXK, BEXPK, DWSATK, DKSATK   ! per layer
+    LOGICAL :: LAYERED
     REAL :: FRLIQ,SMCEQDEEP
     REAL :: DELTAT,RCOND,TOTWATER
     REAL :: AA,BBB,CC,DD,DX,FUNC,DFUNC,DDZ,EXPON,SMC,FLUX
@@ -2659,6 +2698,9 @@ CONTAINS
 
        itf=min0(ite,ide-1)
        jtf=min0(jte,jde-1)
+
+    LAYERED = PRESENT(SMCMAX3D) .AND. PRESENT(BEXP3D) .AND. PRESENT(PSISAT3D) .AND. &
+              PRESENT(DKSAT3D)  .AND. PRESENT(DWSAT3D)
 
     WHERE(IVGTYP.NE.NoahmpIO_sub%ISWATER_TABLE.AND.IVGTYP.NE.NoahmpIO_sub%ISICE_TABLE)
          LANDMASK=1
@@ -2775,9 +2817,21 @@ CONTAINS
 
        DO J = jts,jtf
           DO I = its,itf
+             SMCWLT = NoahmpIO_sub%SMCWLT_TABLE(ISLTYP(I,J))
+             IF (LAYERED) THEN
+                SMCMAXK(1:NSOIL) = SMCMAX3D(I,1:NSOIL,J)
+                BEXPK  (1:NSOIL) = BEXP3D  (I,1:NSOIL,J)
+                DWSATK (1:NSOIL) = DWSAT3D (I,1:NSOIL,J)
+                DKSATK (1:NSOIL) = DKSAT3D (I,1:NSOIL,J)
+                ! below the resolved soil: the bottom layer's parameters
+                SMCMAX = SMCMAXK(NSOIL)
+                BEXP   = BEXPK  (NSOIL)
+                DWSAT  = DWSATK (NSOIL)
+                DKSAT  = DKSATK (NSOIL)
+                PSISAT = -PSISAT3D(I,NSOIL,J)
+             ELSE
              BEXP   =   NoahmpIO_sub%BEXP_TABLE(ISLTYP(I,J))
              SMCMAX = NoahmpIO_sub%SMCMAX_TABLE(ISLTYP(I,J))
-             SMCWLT = NoahmpIO_sub%SMCWLT_TABLE(ISLTYP(I,J))
              IF(IVGTYP(I,J)==NoahmpIO_sub%ISURBAN_TABLE)THEN
                  SMCMAX = 0.45
                  SMCWLT = 0.40
@@ -2785,9 +2839,14 @@ CONTAINS
              DWSAT  =   NoahmpIO_sub%DWSAT_TABLE(ISLTYP(I,J))
              DKSAT  =   NoahmpIO_sub%DKSAT_TABLE(ISLTYP(I,J))
              PSISAT = -NoahmpIO_sub%PSISAT_TABLE(ISLTYP(I,J))
+                SMCMAXK = SMCMAX
+                BEXPK   = BEXP
+                DWSATK  = DWSAT
+                DKSATK  = DKSAT
+             ENDIF
            IF ( ( BEXP > 0.0 ) .AND. ( smcmax > 0.0 ) .AND. ( -psisat > 0.0 ) ) THEN
              !initialize equilibrium soil moisture for water table diagnostic
-                    CALL EQSMOISTURE(NSOIL ,  ZSOIL , SMCMAX , SMCWLT ,DWSAT, DKSAT  ,BEXP  , & !in
+                    CALL EQSMOISTURE(NSOIL ,  ZSOIL , SMCMAXK , SMCWLT ,DWSATK, DKSATK  ,BEXPK  , & !in
                                      SMCEQ                          )  !out
 
              SMOISEQ (I,1:NSOIL,J) = SMCEQ (1:NSOIL)
@@ -2833,21 +2892,21 @@ CONTAINS
                   DO K=NSOIL,2,-1
                      IF(WTD(I,J) .GE. ZSOIL(K-1))THEN
                           FRLIQ = SH2O(I,K,J) / SMOIS(I,K,J)
-                          SMOIS(I,K,J) = SMCMAX
-                          SH2O(I,K,J) = SMCMAX * FRLIQ
+                          SMOIS(I,K,J) = SMCMAXK(K)
+                          SH2O(I,K,J) = SMCMAXK(K) * FRLIQ
                      ELSE
                           IF(SMOIS(I,K,J).LT.SMCEQ(K))THEN
                               WTD(I,J) = ZSOIL(K)
                           ELSE
-                              WTD(I,J) = ( SMOIS(I,K,J)*DZS(K) - SMCEQ(K)*ZSOIL(K-1) + SMCMAX*ZSOIL(K) ) / &
-                                         (SMCMAX - SMCEQ(K))
+                              WTD(I,J) = ( SMOIS(I,K,J)*DZS(K) - SMCEQ(K)*ZSOIL(K-1) + SMCMAXK(K)*ZSOIL(K) ) / &
+                                         (SMCMAXK(K) - SMCEQ(K))
                           ENDIF
                           EXIT
                      ENDIF
                   ENDDO
              ENDIF
             ELSE
-              SMOISEQ (I,1:NSOIL,J) = SMCMAX
+              SMOISEQ (I,1:NSOIL,J) = SMCMAXK(1:NSOIL)
               SMCWTDXY(I,J) = SMCMAX
               WTD(I,J) = 0.
             ENDIF
@@ -2877,7 +2936,8 @@ CONTAINS
 ! input
   INTEGER,                         INTENT(IN) :: NSOIL !no. of soil layers
   REAL, DIMENSION(       1:NSOIL), INTENT(IN) :: ZSOIL !depth of soil layer-bottom [m]
-  REAL,                            INTENT(IN) :: SMCMAX , SMCWLT, BEXP , DWSAT, DKSAT
+  REAL,                            INTENT(IN) :: SMCWLT
+  REAL, DIMENSION(       1:NSOIL), INTENT(IN) :: SMCMAX , BEXP , DWSAT, DKSAT  !per layer
 !output
   REAL,  DIMENSION(      1:NSOIL), INTENT(OUT) :: SMCEQ  !equilibrium soil water  content [m3/m3]
 !local
@@ -2899,15 +2959,15 @@ CONTAINS
 
 !use Newton-Raphson method to find eq soil moisture
 
-            EXPON = BEXP +1.
-            AA = DWSAT/DDZ
-            BB = DKSAT / SMCMAX ** EXPON
+            EXPON = BEXP(K) +1.
+            AA = DWSAT(K)/DDZ
+            BB = DKSAT(K) / SMCMAX(K) ** EXPON
 
-            SMC = 0.5 * SMCMAX
+            SMC = 0.5 * SMCMAX(K)
 
          DO ITER = 1, 100
-            FUNC = (SMC - SMCMAX) * AA +  BB * SMC ** EXPON
-            DFUNC = AA + BB * EXPON * SMC ** BEXP
+            FUNC = (SMC - SMCMAX(K)) * AA +  BB * SMC ** EXPON
+            DFUNC = AA + BB * EXPON * SMC ** BEXP(K)
 
             DX = FUNC/DFUNC
             SMC = SMC - DX
@@ -2915,7 +2975,7 @@ CONTAINS
          ENDDO
 
 !             SMCEQ(K) = MIN(MAX(SMC,SMCWLT),SMCMAX*0.99)
-             SMCEQ(K) = MIN(MAX(SMC,1.E-4),SMCMAX*0.99)
+             SMCEQ(K) = MIN(MAX(SMC,1.E-4),SMCMAX(K)*0.99)
    ENDDO
 
 END  SUBROUTINE EQSMOISTURE
@@ -2933,7 +2993,8 @@ END  SUBROUTINE EQSMOISTURE
                                 QLAT                                         ,& !out
                                 ids,ide, jds,jde, kds,kde,                    &
                                 ims,ime, jms,jme, kms,kme,                    &
-                                its,ite, jts,jte, kts,kte                     )
+                                its,ite, jts,jte, kts,kte                     &
+                               ,SMCMAX_3D ,BEXP_3D  ,PSISAT_3D ,DKSAT_3D, IOPT_IMPERV )  !optional in
 ! ----------------------------------------------------------------------
 ! Per-timestep MMF groundwater (lateral flow, groundwater-river exchange,
 ! water table update) using the Noah-MP v5 GroundWaterMmfMod. Same argument
@@ -2942,6 +3003,12 @@ END  SUBROUTINE EQSMOISTURE
 ! routine reads its soil parameters (BEXP/DKSAT/PSISAT/SMCMAX/SMCWLT_TABLE)
 ! and urban category from the NoahmpIO_sub bridge, which must already have
 ! been initialized by the first NOAHMPLSM call.
+!
+! With SPATIAL_SOIL the driver passes the per-layer soil parameters (and
+! IMPERV_OPTION); the water table update then uses the column's porosity
+! (COLUMN_SMCMAX_3D) instead of the soil-type table value, so MMF and the
+! column agree on saturation and a frozen layer cannot be left with less
+! total water than ice.
 ! ----------------------------------------------------------------------
   IMPLICIT NONE
 ! ----------------------------------------------------------------------
@@ -2963,6 +3030,10 @@ END  SUBROUTINE EQSMOISTURE
     REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(INOUT) :: WTD, SMCWTD, DEEPRECH, QSLAT, &
                                                              QRFS, QSPRINGS, RECH
     REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(OUT)   :: QRF, QSPRING, QLAT
+    REAL,    DIMENSION( ims:ime, 1:NSOIL, jms:jme ), INTENT(IN), OPTIONAL :: SMCMAX_3D, BEXP_3D, &
+                                                                             PSISAT_3D, DKSAT_3D
+    INTEGER, INTENT(IN), OPTIONAL :: IOPT_IMPERV
+    REAL,    DIMENSION( ims:ime, 1:NSOIL, jms:jme ) :: SMCMAX_COL3D
 
     IF (.NOT. submodule_initialized) &
        CALL wrf_error_fatal('NOAHMP_WTABLE_MMF called before the NoahmpIO_sub bridge was initialized')
@@ -2971,6 +3042,22 @@ END  SUBROUTINE EQSMOISTURE
     ! the bridge never sets it otherwise.
     NoahmpIO_sub%ISURBAN = ISURBAN
 
+    IF (PRESENT(SMCMAX_3D) .AND. PRESENT(BEXP_3D) .AND. PRESENT(PSISAT_3D) .AND. &
+        PRESENT(DKSAT_3D)) THEN
+    CALL COLUMN_SMCMAX_3D(NSOIL, IVGTYP, IOPT_IMPERV, SMCMAX_3D, SMCMAX_COL3D, ims, ime, jms, jme)
+    CALL WTABLE_mmf_noahmp_v5 (NoahmpIO_sub,                                         &
+                               NSOIL     ,XLAND    ,XICE    ,XICE_THRESHOLD,         &
+                               ISICE     ,ISLTYP   ,SMOISEQ ,DZS     ,WTDDT  ,       &
+                               FDEPTH    ,AREA     ,TOPO    ,ISURBAN ,IVGTYP ,       &
+                               RIVERCOND ,RIVERBED ,EQWTD   ,PEXP            ,       &
+                               SMOIS     ,SH2OXY   ,SMCWTD  ,WTD  , QLAT, QRF,       &
+                               DEEPRECH  ,QSPRING  ,QSLAT   ,QRFS ,QSPRINGS  ,RECH , &
+                               ids,ide, jds,jde, kds,kde,                            &
+                               ims,ime, jms,jme, kms,kme,                            &
+                               its,ite, jts,jte, kts,kte,                            &
+                               SMCMAX3D=SMCMAX_COL3D, BEXP3D=BEXP_3D,                &
+                               PSISAT3D=PSISAT_3D,    DKSAT3D=DKSAT_3D )
+    ELSE
     CALL WTABLE_mmf_noahmp_v5 (NoahmpIO_sub,                                         &
                                NSOIL     ,XLAND    ,XICE    ,XICE_THRESHOLD,         &
                                ISICE     ,ISLTYP   ,SMOISEQ ,DZS     ,WTDDT  ,       &
@@ -2981,8 +3068,39 @@ END  SUBROUTINE EQSMOISTURE
                                ids,ide, jds,jde, kds,kde,                            &
                                ims,ime, jms,jme, kms,kme,                            &
                                its,ite, jts,jte, kts,kte                             )
+    ENDIF
 
   END SUBROUTINE NOAHMP_WTABLE_MMF
+
+! ----------------------------------------------------------------------
+! Per-layer porosity of the land model column with SPATIAL_SOIL: the soil
+! properties file value, the IMPERV_OPTION = 9 urban override (0.45; urban
+! as URBAN_CELL in NOAHMPLSM) and a 1.0 cap, as SMCMAX_COL. Used where MMF
+! and the cold-start initialization must agree with the column.
+! ----------------------------------------------------------------------
+  SUBROUTINE COLUMN_SMCMAX_3D(NSOIL, IVGTYP, IOPT_IMPERV, SMCMAX_3D, SMCMAX_COL3D, &
+                              ims, ime, jms, jme)
+    IMPLICIT NONE
+    INTEGER, INTENT(IN) :: NSOIL, ims, ime, jms, jme
+    INTEGER, DIMENSION( ims:ime, jms:jme ), INTENT(IN) :: IVGTYP
+    INTEGER, INTENT(IN), OPTIONAL :: IOPT_IMPERV
+    REAL, DIMENSION( ims:ime, 1:NSOIL, jms:jme ), INTENT(IN)  :: SMCMAX_3D
+    REAL, DIMENSION( ims:ime, 1:NSOIL, jms:jme ), INTENT(OUT) :: SMCMAX_COL3D
+    INTEGER :: I, J
+    LOGICAL :: URBAN9
+
+    URBAN9 = .false.
+    IF (PRESENT(IOPT_IMPERV)) URBAN9 = (IOPT_IMPERV == 9)
+    DO J = jms, jme
+       DO I = ims, ime
+          SMCMAX_COL3D(I,1:NSOIL,J) = SMCMAX_3D(I,1:NSOIL,J)
+          IF (URBAN9 .AND. (IVGTYP(I,J) == NoahmpIO_sub%ISURBAN_TABLE .or. &
+                            IVGTYP(I,J) == 31 .or. IVGTYP(I,J) == 32 .or. IVGTYP(I,J) == 33)) &
+             SMCMAX_COL3D(I,1:NSOIL,J) = 0.45
+          SMCMAX_COL3D(I,1:NSOIL,J) = MIN(SMCMAX_COL3D(I,1:NSOIL,J), 1.0)
+       ENDDO
+    ENDDO
+  END SUBROUTINE COLUMN_SMCMAX_3D
 
 !
 ! ==================================================================================================
