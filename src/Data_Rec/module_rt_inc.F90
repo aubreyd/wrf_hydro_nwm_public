@@ -252,7 +252,7 @@ module module_rt_inc
       REAL,    allocatable, DIMENSION(:,:,:) :: SMC,STC,SH2OX
       REAL,    allocatable, DIMENSION(:,:)   :: SMCMAX1,SMCWLT1,SMCREF1
       ! Per-layer soil moisture limits passed from the LSM (used when soilprops_lsm is true,
-      ! i.e. subrt_soilprops = 2 and the LSM provides per-layer values)
+      ! i.e. rt_soilprops = 2 and the LSM provides per-layer values)
       REAL,    allocatable, DIMENSION(:,:,:) :: SMCMAX_LSM,SMCWLT_LSM,SMCREF_LSM
       LOGICAL :: soilprops_lsm = .false.
       INTEGER, allocatable, DIMENSION(:,:)   :: VEGTYP

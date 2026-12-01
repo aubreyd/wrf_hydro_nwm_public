@@ -1060,7 +1060,7 @@ subroutine disaggregateDomain(IX, JX, NSOIL, IXRT, JXRT, AGGFACTRT, &
                do KRT=1,NSOIL ! Soil layer loop
 
                   ! Soil moisture limits for this layer: per-layer LSM values if provided
-                  ! (subrt_soilprops = 2), otherwise the 2-D routing table values
+                  ! (rt_soilprops = 2), otherwise the 2-D routing table values
                   if (soilpropsLSM) then
                      smcmaxK = SMCMAX_LSM(I,J,KRT)
                      smcrefK = SMCREF_LSM(I,J,KRT)

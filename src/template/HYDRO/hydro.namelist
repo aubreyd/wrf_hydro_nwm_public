@@ -124,40 +124,38 @@ DTRT_CH = 10
 ! Specify the terrain routing model timestep...(seconds)
 DTRT_TER = 10
 
-! Switch to activate subsurface routing...(0=no, 1=yes)
-SUBRTSWCRT = 1
-
 ! Switch to activate surface overland flow routing...(0=no, 1=yes)
 OVRTSWCRT = 1
 
-! Specify overland flow routing option: 1=Steepest Descent (D8) 2=CASC2D (not active)
-! (ovrt_option replaces the deprecated name rt_option, which is still accepted)
+! Specify overland flow routing option (used when OVRTSWCRT = 1): 
+! 1=Steepest Descent (D8) (default), 2=CASC2D (not active)
+! (note: ovrt_option replaces the deprecated name rt_option, which is still accepted)
 ovrt_option = 1
 
+! Switch to activate subsurface routing...(0=no, 1=yes)
+SUBRTSWCRT = 1
+
 ! Specify subsurface flow routing option (used when SUBRTSWCRT = 1):
-! 1=Steepest Descent (D8) single direction, 2=2-D (flow across N, E, S, W cell faces),
-! 3=Multi-direction D8 (D8 total outflow split among all downslope neighbors in proportion
-!   to slope**MFDEXP; MFDEXP read from HYDROTBL_F, default 4)
+! 1=Steepest Descent (D8) single direction (default), 2=2-D (flow across N, E, S, W cell faces),
+! 3=Multi-direction D8 (D8 total outflow split among all downslope neighbors)
 subrt_option = 1
 
 ! Specify subsurface hydraulic gradient (used when SUBRTSWCRT = 1):
-! 1=Terrain slope (kinematic, flow directions fixed by terrain)
-! 2=Water table (terrain slope adjusted by water table depth gradient; with
-!   subrt_wtable = 1 it can be unstable in low-relief areas or with high lateral conductivity;
-!   not recommended with subrt_option = 1, where flow can alternate between neighbors)
+! 1=Terrain slope (kinematic, flow directions fixed by terrain) (default), 2=Water table
+! (terrain slope adjusted by water table depth gradient, not recommended with subrt_wtable = 1
+! or subrt_option = 1)
 subrt_gradient = 1
 
 ! Specify how the subsurface water table depth is computed (used when SUBRTSWCRT = 1):
-! 1=Top of the highest saturated (>= field capacity) soil layer (layer-based, previous method)
-! 2=Continuous, from the water above field capacity in the saturated layers
+! 1=Layer-based (top of the highest soil layer >= field capacity), 2=Continuous (water table at the 
+! top of an equivalent saturated zone holding that water) (default)
 subrt_wtable = 2
 
-! Specify the source of the soil moisture limits (porosity, field capacity, wilting point)
-! used on the routing grid:
-! 1=2-D routing table (SMCMAX1, SMCREF1, SMCWLT1 from HYDROTBL_F or HYDRO.TBL), same for all layers
-! 2=Per-layer values from the land model when available (Noah-MP offline driver compiled with
-!   SPATIAL_SOIL=1, from soil_properties.nc); otherwise falls back to option 1
-subrt_soilprops = 2
+! Specify the source of terrain routing soil moisture limits (porosity, field capacity, wilting
+! point) (used when SUBRTSWCRT = 1 or OVRTSWCRT = 1): 
+! 1=2-D routing table (SMCMAX1, SMCREF1, SMCWLT1 from HYDROTBL_F or HYDRO.TBL), uniform across
+! layers, 2=Per-layer values from the land model (Noah-MP with SPATIAL_SOIL=1) (default)
+rt_soilprops = 2
 
 ! Specify whether to adjust overland flow parameters based on imperviousness
 imperv_adj = 0

@@ -24,7 +24,7 @@ contains
                     GWBASESWCRT,  GW_RESTART,RSTRT_SWC,TERADJ_SOLAR, &
                     sys_cpl, rst_typ, rst_bi_in, rst_bi_out, &
                     gwChanCondSw, GwPreCycles, GwSpinCycles, GwPreDiagInterval, gwsoilcpl, &
-                    UDMP_OPT, io_form_outputs, bucket_loss, imperv_adj, subrt_option, subrt_gradient, subrt_wtable, subrt_soilprops
+                    UDMP_OPT, io_form_outputs, bucket_loss, imperv_adj, subrt_option, subrt_gradient, subrt_wtable, rt_soilprops
           real:: DTRT_TER,DTRT_CH,dxrt, gwChanCondConstIn, gwChanCondConstOut, gwIhShift
           character(len=256) :: route_topo_f=""
           character(len=256) :: route_chan_f=""
@@ -118,7 +118,7 @@ contains
                     RTOUT_DOMAIN, output_gw, outlake, &
                     frxst_pts_out, udmap_file, UDMP_OPT, GWBUCKPARM_file, bucket_loss, &
                     io_config_outputs, io_form_outputs, hydrotbl_f, t0OutputFlag, output_channelBucket_influx, imperv_adj, &
-                    subrt_option, subrt_gradient, subrt_wtable, subrt_soilprops
+                    subrt_option, subrt_gradient, subrt_wtable, rt_soilprops
 
 #ifdef WRF_HYDRO_NUDGING
    namelist /NUDGING_nlist/ nudgingParamFile,       netwkReExFile,          &
@@ -157,7 +157,7 @@ contains
    subrt_option = 1
    subrt_gradient = 1
    subrt_wtable = 2
-   subrt_soilprops = 2
+   rt_soilprops = 2
    rt_option = -999
    ovrt_option = -999
 
@@ -363,7 +363,7 @@ contains
   call mpp_land_bcast_int1(subrt_option)
   call mpp_land_bcast_int1(subrt_gradient)
   call mpp_land_bcast_int1(subrt_wtable)
-  call mpp_land_bcast_int1(subrt_soilprops)
+  call mpp_land_bcast_int1(rt_soilprops)
 #ifdef WRF_HYDRO_NUDGING
   call mpp_land_bcast_char(256, nudgingParamFile  )
   call mpp_land_bcast_char(256, netwkReExFile     )
@@ -459,7 +459,7 @@ contains
     nlst%subrt_option = subrt_option
     nlst%subrt_gradient = subrt_gradient
     nlst%subrt_wtable = subrt_wtable
-    nlst%subrt_soilprops = subrt_soilprops
+    nlst%rt_soilprops = rt_soilprops
 
 ! files
     nlst%route_topo_f   =  route_topo_f
@@ -547,7 +547,7 @@ contains
     write(6,*) " nlst%subrt_option ", subrt_option
     write(6,*) " nlst%subrt_gradient ", subrt_gradient
     write(6,*) " nlst%subrt_wtable ", subrt_wtable
-    write(6,*) " nlst%subrt_soilprops ", subrt_soilprops
+    write(6,*) " nlst%rt_soilprops ", rt_soilprops
 #ifdef WRF_HYDRO_NUDGING
     write(6,*) " nlst%nudgingParamFile      ",  trim(nudgingParamFile)
     write(6,*) " nlst%netWkReExFile         ",  trim(netWkReExFile)
@@ -816,8 +816,8 @@ subroutine rt_nlst_check(nlst)
                   "Consider subrt_gradient = 1 or subrt_option = 2."
       endif
    endif
-   if ((nlst%subrt_soilprops .lt. 1) .or. (nlst%subrt_soilprops .gt. 2)) then
-      call hydro_stop('hydro.namelist ERROR: Invalid subrt_soilprops specified')
+   if ((nlst%rt_soilprops .lt. 1) .or. (nlst%rt_soilprops .gt. 2)) then
+      call hydro_stop('hydro.namelist ERROR: Invalid rt_soilprops specified')
    endif
 
    ! Only allow lakes to be ran with gridded routing or NWM routing

@@ -271,7 +271,7 @@ CONTAINS
 
     ! Pass per-layer soil moisture limits (porosity, field capacity, wilting point) from
     ! the LSM to routing. Used in place of the 2-D routing table values (SMCMAX1, SMCREF1,
-    ! SMCWLT1) when subrt_soilprops = 2. Call after hrldas_cpl_HYDRO_ini.
+    ! SMCWLT1) when rt_soilprops = 2. Call after hrldas_cpl_HYDRO_ini.
     subroutine hrldas_cpl_HYDRO_soilprops(smcmax,smcref,smcwlt,ii,jj,kk)
        implicit none
        integer, intent(in) :: ii,jj,kk
@@ -279,7 +279,7 @@ CONTAINS
        integer :: did
 
        did = 1
-       if (nlst(did)%subrt_soilprops .ne. 2) return
+       if (nlst(did)%rt_soilprops .ne. 2) return
        if (.not. allocated(rt_domain(did)%SMCMAX_LSM)) return  ! routing not allocated
 
        ! Same sanity limits as applied to the routing table values (HYDRO_ini)
@@ -291,7 +291,7 @@ CONTAINS
 #ifdef MPP_LAND
        if (my_id .eq. IO_id) &
 #endif
-       write(6,*) "Routing using per-layer soil moisture limits from the LSM (subrt_soilprops = 2)"
+       write(6,*) "Routing using per-layer soil moisture limits from the LSM (rt_soilprops = 2)"
 
     end subroutine hrldas_cpl_HYDRO_soilprops
 

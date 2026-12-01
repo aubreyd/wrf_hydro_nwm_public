@@ -1557,7 +1557,7 @@ module module_NoahMP_hrldas_driver
          olddate,zsoil(1:NSOIL))
 
 #ifdef SPATIAL_SOIL
-   ! Pass per-layer soil moisture limits to routing (used when subrt_soilprops = 2).
+   ! Pass per-layer soil moisture limits to routing (used when rt_soilprops = 2).
    ! Apply the same urban override Noah-MP applies internally (TRANSFER_MP_PARAMETERS)
    ! so that routing sees the values the LSM actually uses.
    allocate( smcmax_hyd(XSTART:XEND,1:NSOIL,YSTART:YEND) )

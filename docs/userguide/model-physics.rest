@@ -772,7 +772,7 @@ description of :file:`GENPARM.TBL` and :file:`soil_properties.nc`.
    conductivity in lateral flow direction.
 
 -  ``smcmax``, ``smcref``, ``smcwlt`` in :file:`soil_properties.nc` - Per-layer soil
-   moisture limits used on the routing grid when ``subrt_soilprops = 2`` (the default) and
+   moisture limits used on the routing grid when ``rt_soilprops = 2`` (the default) and
    Noah-MP is compiled with ``SPATIAL_SOIL=1``
 
 -  ``SATDK``, ``SMCMAX``, ``SMCREF`` in :file:`HYDRO.TBL` or :file:`hydro2dtbl.nc` - Soil properties
