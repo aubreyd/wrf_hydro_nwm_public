@@ -1514,6 +1514,10 @@ module module_NoahMP_hrldas_driver
                      ,smoiseq  ,smcwtdxy ,rechxy   ,deeprechxy, areaxy ,dx, dy, msftx, msfty,&
                      wtddt    ,stepwtd  ,dtbl  ,qrfsxy ,qspringsxy  ,qslatxy,                  &
                      fdepthxy ,terrain ,riverbedxy ,eqzwt ,rivercondxy ,pexpxy ,rechclim    &
+#ifdef SPATIAL_SOIL
+                    ,smcmax_3d=SMCMAX_3D, bexp_3d=BEXP_3D, psisat_3d=PSISAT_3D               &
+                    ,dksat_3d=DKSAT_3D, dwsat_3d=DWSAT_3D, iopt_imperv=IOPT_IMPERV           &
+#endif
                      )
   else  ! for none restart
 
@@ -1612,6 +1616,10 @@ module module_NoahMP_hrldas_driver
                      ,smoiseq  ,smcwtdxy ,rechxy   ,deeprechxy, areaxy ,dx, dy, msftx, msfty,&
                      wtddt    ,stepwtd  ,dtbl  ,qrfsxy ,qspringsxy  ,qslatxy,                  &
                      fdepthxy ,terrain ,riverbedxy ,eqzwt ,rivercondxy ,pexpxy ,rechclim    &
+#ifdef SPATIAL_SOIL
+                    ,smcmax_3d=SMCMAX_3D, bexp_3d=BEXP_3D, psisat_3d=PSISAT_3D               &
+                    ,dksat_3d=DKSAT_3D, dwsat_3d=DWSAT_3D, iopt_imperv=IOPT_IMPERV           &
+#endif
                      )
 
       TAUSSXY = 0.0   ! Need to be added to _INIT later
@@ -2093,7 +2101,12 @@ end subroutine land_driver_ini
                QLATXY,                                                    &
                IDS,IDE, JDS,JDE, KDS,KDE,                                 &
                IMS,IME, JMS,JME, KMS,KME,                                 &
-               ITS,ITE, JTS,JTE, KTS,KTE )
+               ITS,ITE, JTS,JTE, KTS,KTE                                  &
+#ifdef SPATIAL_SOIL
+              ,SMCMAX_3D=SMCMAX_3D, BEXP_3D=BEXP_3D, PSISAT_3D=PSISAT_3D,  &
+               DKSAT_3D=DKSAT_3D, IOPT_IMPERV=IOPT_IMPERV                 &
+#endif
+               )
 
 #ifdef WRF_HYDRO
 ! Hand MMF groundwater fluxes (m per groundwater step) to WRF-Hydro routing:
