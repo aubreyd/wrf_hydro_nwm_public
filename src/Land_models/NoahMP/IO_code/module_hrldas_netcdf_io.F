@@ -1080,7 +1080,7 @@ contains
 
     iret = nf90_get_var(ncid, varid, xdum, start=(/xstart,ystart,1/), count=(/xend-xstart+1,yend-ystart+1,nsoil/))
 
-    do isoil = 1,4
+    do isoil = 1,nsoil
       bexp_3d(:,isoil,:) = xdum(:,:,isoil)
     end do
 
@@ -1094,7 +1094,7 @@ contains
 
     iret = nf90_get_var(ncid, varid, xdum, start=(/xstart,ystart,1/), count=(/xend-xstart+1,yend-ystart+1,nsoil/))
 
-    do isoil = 1,4
+    do isoil = 1,nsoil
       smcdry_3d(:,isoil,:) = xdum(:,:,isoil)
     end do
 
@@ -1108,7 +1108,7 @@ contains
 
     iret = nf90_get_var(ncid, varid, xdum, start=(/xstart,ystart,1/), count=(/xend-xstart+1,yend-ystart+1,nsoil/))
 
-    do isoil = 1,4
+    do isoil = 1,nsoil
       smcwlt_3d(:,isoil,:) = xdum(:,:,isoil)
     end do
 
@@ -1122,7 +1122,7 @@ contains
 
     iret = nf90_get_var(ncid, varid, xdum, start=(/xstart,ystart,1/), count=(/xend-xstart+1,yend-ystart+1,nsoil/))
 
-    do isoil = 1,4
+    do isoil = 1,nsoil
       smcref_3d(:,isoil,:) = xdum(:,:,isoil)
     end do
 
@@ -1136,7 +1136,7 @@ contains
 
     iret = nf90_get_var(ncid, varid, xdum, start=(/xstart,ystart,1/), count=(/xend-xstart+1,yend-ystart+1,nsoil/))
 
-    do isoil = 1,4
+    do isoil = 1,nsoil
       smcmax_3d(:,isoil,:) = xdum(:,:,isoil)
     end do
 
@@ -1150,7 +1150,7 @@ contains
 
     iret = nf90_get_var(ncid, varid, xdum, start=(/xstart,ystart,1/), count=(/xend-xstart+1,yend-ystart+1,nsoil/))
 
-    do isoil = 1,4
+    do isoil = 1,nsoil
       dksat_3d(:,isoil,:) = xdum(:,:,isoil)
     end do
 
@@ -1164,7 +1164,7 @@ contains
 
     iret = nf90_get_var(ncid, varid, xdum, start=(/xstart,ystart,1/), count=(/xend-xstart+1,yend-ystart+1,nsoil/))
 
-    do isoil = 1,4
+    do isoil = 1,nsoil
       dwsat_3d(:,isoil,:) = xdum(:,:,isoil)
     end do
 
@@ -1178,7 +1178,7 @@ contains
 
     iret = nf90_get_var(ncid, varid, xdum, start=(/xstart,ystart,1/), count=(/xend-xstart+1,yend-ystart+1,nsoil/))
 
-    do isoil = 1,4
+    do isoil = 1,nsoil
       psisat_3d(:,isoil,:) = xdum(:,:,isoil)
     end do
 
@@ -1192,7 +1192,7 @@ contains
 
     iret = nf90_get_var(ncid, varid, xdum, start=(/xstart,ystart,1/), count=(/xend-xstart+1,yend-ystart+1,nsoil/))
 
-    do isoil = 1,4
+    do isoil = 1,nsoil
       quartz_3d(:,isoil,:) = xdum(:,:,isoil)
     end do
 
@@ -1516,12 +1516,13 @@ contains
 !---------------------------------------------------------------------------------------------------------
 !---------------------------------------------------------------------------------------------------------
 
-  subroutine get_netcdf_soillevel(name, ncid, array, units, xstart, xend, ystart, yend, fatal_if_error, ierr)
+  subroutine get_netcdf_soillevel(name, ncid, nlev, array, units, xstart, xend, ystart, yend, fatal_if_error, ierr)
     implicit none
     character(len=*), intent(in) :: name
     integer, intent(in) :: ncid
+    integer, intent(in) :: nlev   ! number of soil levels in the file
     integer, intent(in) :: xstart, xend, ystart, yend
-    real, dimension(xstart:xend,4,ystart:yend), intent(out) :: array
+    real, dimension(xstart:xend,nlev,ystart:yend), intent(out) :: array
     character(len=256), intent(out) :: units
     ! FATAL_IF_ERROR:  an input code value:
     !      .TRUE. if an error in reading the data should stop the program.
@@ -1531,10 +1532,10 @@ contains
 
     integer :: iret, varid, isoil
 #ifdef MPP_LAND
-    real:: g_array(global_nx,4,global_ny)
-    real:: insoil(global_nx,global_ny,4)
+    real:: g_array(global_nx,nlev,global_ny)
+    real:: insoil(global_nx,global_ny,nlev)
 #else
-    real:: insoil(xstart:xend,ystart:yend,4)
+    real:: insoil(xstart:xend,ystart:yend,nlev)
 #endif
 
     units = " "
@@ -1562,13 +1563,13 @@ contains
     if (iret /= 0) units = "units unknown"
 
 #ifdef MPP_LAND
-    iret = nf90_get_var(ncid, varid, values=insoil, start=(/1,1,1,1/), count=(/global_nx,global_ny,4,1/))
-    do isoil = 1,4
+    iret = nf90_get_var(ncid, varid, values=insoil, start=(/1,1,1,1/), count=(/global_nx,global_ny,nlev,1/))
+    do isoil = 1,nlev
       g_array(:,isoil,:) = insoil(:,:,isoil)
     end do
 #else
-    iret = nf90_get_var(ncid, varid, values=insoil, start=(/xstart,ystart,1,1/), count=(/xend-xstart+1,yend-ystart+1,4,1/))
-    do isoil = 1,4
+    iret = nf90_get_var(ncid, varid, values=insoil, start=(/xstart,ystart,1,1/), count=(/xend-xstart+1,yend-ystart+1,nlev,1/))
+    do isoil = 1,nlev
       array(:,isoil,:) = insoil(:,:,isoil)
     end do
 #endif
@@ -1595,7 +1596,7 @@ contains
     call mpp_land_bcast_int1(ierr)
     call mpp_land_bcast_char(256,units)
     if(ierr /= 0) return
-    call decompose_data_real3d(g_array,array,4)
+    call decompose_data_real3d(g_array,array,nlev)
 #endif
   end subroutine get_netcdf_soillevel
 
@@ -1626,14 +1627,13 @@ contains
     character(len=8)   :: name
     character(len=256) :: ldasin_llanduse
 
-    integer :: ierr, ncid, ierr_snodep, varid
+    integer :: ierr, ncid, ierr_snodep, varid, dimid
     integer :: idx, isoil
+    integer :: nsrc   ! number of soil layers in the input file
     real, dimension(100) :: layer_bottom
     real, dimension(100) :: layer_top
-    real, dimension(4)   :: dzs
-
-    real, dimension(xstart:xend, ystart:yend, 4) :: insoil
-    real, dimension(xstart:xend, 4, ystart:yend) :: soildummy
+    real, allocatable, dimension(:)     :: dzs
+    real, allocatable, dimension(:,:,:) :: soildummy
     integer :: rank
 
     !
@@ -1742,28 +1742,34 @@ contains
 
     ! Get the interfaces from the input file (not the variable as of v3.7)
 
+    ! Number of soil layers in the input file (4 in a standard wrfinput)
+    nsrc = 4
+    ierr = nf90_inq_dimid(ncid, "soil_layers_stag", dimid)
+    if (ierr == 0) ierr = nf90_inquire_dimension(ncid, dimid, len=nsrc)
+    allocate(dzs(nsrc), soildummy(xstart:xend, nsrc, ystart:yend))
+
     ierr = nf90_inq_varid(ncid,  "DZS",  varid)
-    ierr = nf90_get_var(ncid, varid, values=dzs, start=(/1/), count=(/4/))
+    ierr = nf90_get_var(ncid, varid, values=dzs, start=(/1/), count=(/nsrc/))
 
     layer_top(1) = 0.0
     layer_bottom(1) = dzs(1)
-    do isoil = 2, 4
+    do isoil = 2, nsrc
       layer_top(isoil) = layer_bottom(isoil-1)
       layer_bottom(isoil) = layer_top(isoil) + dzs(isoil)
     end do
 
-    call get_netcdf_soillevel("TSLB", ncid, soildummy, units,  xstart, xend, ystart, yend, FATAL, ierr)
+    call get_netcdf_soillevel("TSLB", ncid, nsrc, soildummy, units,  xstart, xend, ystart, yend, FATAL, ierr)
 
 #ifdef HYDRO_D
-    write(*, '("layer_bottom(1:4) = ", 4F9.4)') layer_bottom(1:4)
-    write(*, '("layer_top(1:4)    = ", 4F9.4)') layer_top(1:4)
+    write(*, '("layer_bottom = ", 100F9.4)') layer_bottom(1:nsrc)
+    write(*, '("layer_top    = ", 100F9.4)') layer_top(1:nsrc)
     write(*, '("Soil depth = ", 10F12.6)') sldpth
 #endif
-    call init_interp(xstart, xend, ystart, yend, nsoil, sldpth, stc, 4, soildummy, layer_bottom(1:4), layer_top(1:4))
+    call init_interp(xstart, xend, ystart, yend, nsoil, sldpth, stc, nsrc, soildummy, layer_bottom(1:nsrc), layer_top(1:nsrc))
 
-    call get_netcdf_soillevel("SMOIS", ncid, soildummy, units,  xstart, xend, ystart, yend, FATAL, ierr)
+    call get_netcdf_soillevel("SMOIS", ncid, nsrc, soildummy, units,  xstart, xend, ystart, yend, FATAL, ierr)
 
-    call init_interp(xstart, xend, ystart, yend, nsoil, sldpth, smc, 4, soildummy, layer_bottom(1:4), layer_top(1:4))
+    call init_interp(xstart, xend, ystart, yend, nsoil, sldpth, smc, nsrc, soildummy, layer_bottom(1:nsrc), layer_top(1:nsrc))
 
     ierr = nf90_close(ncid)
   end subroutine readinit_hrldas
