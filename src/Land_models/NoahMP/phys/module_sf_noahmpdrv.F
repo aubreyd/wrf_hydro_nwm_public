@@ -2836,7 +2836,14 @@ CONTAINS
                 DWSATK  = DWSAT
                 DKSATK  = DKSAT
              ENDIF
-           IF ( ( BEXP > 0.0 ) .AND. ( smcmax > 0.0 ) .AND. ( -psisat > 0.0 ) ) THEN
+           ! Only land points (LANDMASK > 0, as in the MMF update): at water and
+           ! glacier points the LSM keeps SMOIS = 1 and does not run the soil
+           ! column, so saturating SH2O there to a real porosity (e.g. spatial
+           ! soil data present under water bodies) leaves SMOIS - SH2O looking
+           ! like soil ice to the routing, which then spills the "liquid" water
+           ! to the surface on its first call.
+           IF ( ( LANDMASK(I,J) > 0 ) .AND. &
+                ( BEXP > 0.0 ) .AND. ( smcmax > 0.0 ) .AND. ( -psisat > 0.0 ) ) THEN
              !initialize equilibrium soil moisture for water table diagnostic
                     CALL EQSMOISTURE(NSOIL ,  ZSOIL , SMCMAXK , SMCWLT ,DWSATK, DKSATK  ,BEXPK  , & !in
                                      SMCEQ                          )  !out
