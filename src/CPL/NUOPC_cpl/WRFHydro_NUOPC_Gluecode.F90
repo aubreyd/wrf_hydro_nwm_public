@@ -69,6 +69,7 @@ module wrfhydro_nuopc_gluecode
   public :: ensure_regrid_scrip_files
   public :: regrid_import_mesh_to_grid
   public :: regrid_export_grid_to_mesh
+  public :: get_redistribute_infxsrt
 
   character(len=*), parameter :: full_resolution_file = 'hydro.fullres.nc'
   integer, parameter :: full_resolution_version = 2
@@ -129,7 +130,10 @@ module wrfhydro_nuopc_gluecode
 
   logical :: wrfhydro_open_mesh_initialized = .false.
   type(ESMF_Mesh) :: saved_wrfhydro_mesh
-  logical, allocatable :: reuse_regrid_weights_saved
+  ! Options from &MPAS_Hydro_nlist in hydro.namelist (read once on first use)
+  logical :: mpas_hydro_nlist_read = .false.
+  logical :: reuse_regrid_weights_opt = .true.
+  logical :: redistribute_infxsrt_opt = .true.
   logical :: reuse_import_regrid_weights_init = .true.
   logical :: reuse_export_regrid_weights_init = .true.
 
@@ -1149,28 +1153,41 @@ contains
   logical function get_reuse_regrid_weights() &
        result(reuse_regrid_weights)
     implicit none
-    if (.not. allocated(reuse_regrid_weights_saved)) then
-       reuse_regrid_weights_saved = get_reuse_regrid_weights_from_namelist()
-    end if
-    reuse_regrid_weights = reuse_regrid_weights_saved
+    call read_mpas_hydro_nlist()
+    reuse_regrid_weights = reuse_regrid_weights_opt
   end function get_reuse_regrid_weights
 
-  logical function get_reuse_regrid_weights_from_namelist() &
-       result(reuse_regrid_weights)
+  logical function get_redistribute_infxsrt() &
+       result(redistribute_infxsrt)
     implicit none
-    ! Opt in for comparisons using an identical set of weights. All required
-    ! files must already exist in weights/; FieldSMMStore reports missing files.
-    character(len=1) :: value
+    call read_mpas_hydro_nlist()
+    redistribute_infxsrt = redistribute_infxsrt_opt
+  end function get_redistribute_infxsrt
+
+  subroutine read_mpas_hydro_nlist()
+    implicit none
+    ! Reads every &MPAS_Hydro_nlist option at once: a namelist read fails on
+    ! entries it does not know, so all options must be declared here.
+    !   reuse_regrid_weights: opt in for comparisons using an identical set of
+    !     weights. All required files must already exist in weights/;
+    !     FieldSMMStore reports missing files.
+    !   redistribute_infxsrt: split imported infiltration excess into water
+    !     carried over from the exported surface head (redistributed with
+    !     hydro's fine-scale pattern) and fresh water from MPAS.
+    logical :: reuse_regrid_weights, redistribute_infxsrt
     character(len=*), parameter :: fname = 'hydro.namelist'
     character(len=512) :: iomsg_str
-    integer :: status, ios, unit
+    integer :: ios, unit
 
-    namelist /MPAS_Hydro_nlist/ reuse_regrid_weights
+    namelist /MPAS_Hydro_nlist/ reuse_regrid_weights, redistribute_infxsrt
 
-    ! Default if the file or entry is missing
-    reuse_regrid_weights = .true.
+    if (mpas_hydro_nlist_read) return
+    mpas_hydro_nlist_read = .true.
 
-    ! open and read namelist
+    ! Defaults if the file or entries are missing
+    reuse_regrid_weights = reuse_regrid_weights_opt
+    redistribute_infxsrt = redistribute_infxsrt_opt
+
     open(newunit=unit, file=trim(fname), status='old', action='read', &
          iostat=ios, iomsg=iomsg_str)
     if (ios /= 0) then
@@ -1182,10 +1199,15 @@ contains
        write(*,'(a)') 'ERROR reading &MPAS_Hydro_nlist in '//trim(fname)//': '//trim(iomsg_str)
        stop "ERROR reading &MPAS_Hydro_nlist in hydro.namelist"
     else if (ios < 0) then
-       write(*,'(a)') 'NOTE: &MPAS_Hydro_nlist not found in '//trim(fname)//', using default'
+       write(*,'(a)') 'NOTE: &MPAS_Hydro_nlist not found in '//trim(fname)//', using defaults'
     end if
     close(unit)
-  end function get_reuse_regrid_weights_from_namelist
+
+    reuse_regrid_weights_opt = reuse_regrid_weights
+    redistribute_infxsrt_opt = redistribute_infxsrt
+    write(*,'(a,l1,a,l1)') 'MPAS_Hydro_nlist: reuse_regrid_weights=', &
+         reuse_regrid_weights_opt, ' redistribute_infxsrt=', redistribute_infxsrt_opt
+  end subroutine read_mpas_hydro_nlist
 
   subroutine regrid_import_mesh_to_grid(grid, mesh, state, &
        did, memflg)

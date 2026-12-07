@@ -240,7 +240,8 @@ module WRFHydro_NUOPC
        wrfhydro_get_restart, wrfhydro_grid_create_from_fulldom, &
        wrfhydro_write_full_resolution_file, regrid_import_mesh_to_grid, &
        regrid_export_grid_to_mesh, ensure_regrid_scrip_files, &
-       full_resolution_file, full_resolution_file_is_current
+       full_resolution_file, full_resolution_file_is_current, &
+       get_redistribute_infxsrt
   use WRFHYDRO_NUOPC_Fields, only: cap_fld_list, field_dictionary_add, &
        initialize_cap_fld_list, &
        field_create, field_realize, field_advertise, check_lsm_forcings, &
@@ -248,7 +249,7 @@ module WRFHydro_NUOPC
        field_find_standardname, field_find_statename, state_fill_uniform, &
        state_fill_prescribe, state_fill_file, state_copy_tohyd, &
        state_copy_frhyd, state_check_missing, state_prescribe_missing, &
-       model_debug, apply_mpas_soil_moisture
+       model_debug, apply_mpas_soil_moisture, redistribute_infxsrt
   ! TESTING
   use module_rt_data, only: &
     rt_domain
@@ -1694,12 +1695,18 @@ subroutine CheckImport(gcomp, rc)
     ! Apply the regridded MPAS land imports to hydro's state, before hydro
     ! steps. Soil moisture: absolute values on the first exchange without
     ! a hydro restart, ratios after that (see apply_mpas_soil_moisture).
-    ! Water removed by the smcmax limit goes to infxsrt.
+    ! Infiltration excess: ponded water returned by MPAS gets hydro's
+    ! fine-scale pattern back (see redistribute_infxsrt), unless
+    ! redistribute_infxsrt = .false. in &MPAS_Hydro_nlist.
+    ! Water removed by the smcmax limit is added to infxsrt last, so it is
+    ! not redistributed.
     integer, intent(in)          :: did
     type(ESMF_State), intent(in) :: importState
     integer, intent(out)         :: rc
     real, allocatable            :: excess_mm(:,:)
     logical                      :: initialize
+    real(8)                      :: sum_before
+    character(len=256)           :: logMsg
 
     rc = ESMF_SUCCESS
     initialize = .not. soil_state_initialized
@@ -1719,6 +1726,21 @@ subroutine CheckImport(gcomp, rc)
     allocate(excess_mm(rt_domain(did)%ix, rt_domain(did)%jx))
     call apply_mpas_soil_moisture(did, initialize, excess_mm)
     soil_state_initialized = .true.
+
+    if (get_redistribute_infxsrt() .and. &
+        NUOPC_IsConnected(importState, fieldName="infxsrt") .and. &
+        NUOPC_IsConnected(importState, fieldName="sfcheadrecv")) then
+      if (cap_debug) sum_before = sum(real(rt_domain(did)%infxsrt, 8))
+      call redistribute_infxsrt(did)
+      if (cap_debug) then
+        ! Local to this task; the difference shows how far the share
+        ! departs from averaging to 1 (regridding accuracy).
+        write(logMsg, '(a,es14.6,a,es14.6)') &
+          "WRFH: infxsrt sum (mm) before/after redistribution: ", &
+          sum_before, " / ", sum(real(rt_domain(did)%infxsrt, 8))
+        call ESMF_LogWrite(trim(logMsg), ESMF_LOGMSG_INFO)
+      endif
+    endif
 
     rt_domain(did)%infxsrt = rt_domain(did)%infxsrt + excess_mm
   end subroutine apply_mpas_land_imports

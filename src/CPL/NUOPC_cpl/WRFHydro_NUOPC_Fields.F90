@@ -19,6 +19,9 @@ module wrfhydro_nuopc_fields
   use module_rt_data,   only: rt_domain
   use overland_data,    only: overland_struct
   use overland_control, only: overland_control_struct
+#ifdef MPP_LAND
+  use module_mpp_land,  only: left_id, down_id
+#endif
 
   implicit none
 
@@ -99,6 +102,7 @@ module wrfhydro_nuopc_fields
   public state_prescribe_missing
   public model_debug
   public apply_mpas_soil_moisture
+  public redistribute_infxsrt
 
   interface field_create
      module procedure field_create_grid
@@ -1394,6 +1398,63 @@ contains
                                         rt_domain(did)%smc(:,:,k))
     end do
   end subroutine apply_mpas_soil_moisture
+
+  !-----------------------------------------------------------------------------
+
+  subroutine redistribute_infxsrt(did)
+    ! Restore hydro's fine-scale pattern to the ponded water that comes back
+    ! through MPAS.
+    !
+    ! Hydro exports its surface head (sfchead) to MPAS, Noah-MP adds it to the
+    ! surface inflow, and what does not infiltrate comes back as infxsrt. The
+    ! trip through the mesh smooths the head over each mesh cell, so returning
+    ! infxsrt as is would spread ponded water evenly over the cell footprint.
+    ! MPAS also echoes back the head it received (sfcheadrecv: the mesh-cell
+    ! mean of hydro's exported head), so infxsrt is split into
+    !   carried = min(infxsrt, sfcheadrecv)   ponded water returned
+    !   fresh   = infxsrt - carried           new water from MPAS
+    ! and the carried part is given hydro's own pattern:
+    !   infxsrt = carried * (surface_water_head_routing / sfcheadrecv) + fresh
+    ! Where sfcheadrecv <= eps hydro was dry: infxsrt is left as is, which also
+    ! avoids dividing by a near-zero head.
+    !
+    ! The share averages to 1 over a mesh cell's footprint, so water is
+    ! conserved to the accuracy of the regridding; where infxsrt < sfcheadrecv
+    ! (some ponded water infiltrated in MPAS), the pattern is kept but the
+    ! amount is scaled down.
+    !
+    ! surface_water_head_routing still holds the head from the end of hydro's
+    ! last step, which is what was exported. The LSM-to-routing index map is
+    ! the one disaggregateDomain uses: the routing grid starts one column/row
+    ! later where a task borders another task to its left/below.
+    ! AGGFACTRT = 1 is checked at initialization.
+    integer, intent(in) :: did
+    ! Ponding depth (mm) below which hydro is treated as dry
+    real, parameter :: eps = 1.0e-2
+    integer :: i, j, irt, jrt, ioff, joff
+    real    :: recv, carried, share
+
+    ioff = 0
+    joff = 0
+#ifdef MPP_LAND
+    if (left_id >= 0) ioff = 1
+    if (down_id >= 0) joff = 1
+#endif
+
+    do j = 1, rt_domain(did)%jx
+      do i = 1, rt_domain(did)%ix
+        recv = rt_domain(did)%sfcheadrecv_buf(i,j)
+        if (recv > eps) then
+          irt = i*nlst(did)%AGGFACTRT + ioff
+          jrt = j*nlst(did)%AGGFACTRT + joff
+          share = rt_domain(did)%overland%control%surface_water_head_routing(irt,jrt) / recv
+          carried = min(rt_domain(did)%infxsrt(i,j), recv)
+          rt_domain(did)%infxsrt(i,j) = carried*share + &
+                                        (rt_domain(did)%infxsrt(i,j) - carried)
+        end if
+      end do
+    end do
+  end subroutine redistribute_infxsrt
 
   !-----------------------------------------------------------------------------
 
