@@ -98,6 +98,7 @@ module wrfhydro_nuopc_fields
   public state_check_missing
   public state_prescribe_missing
   public model_debug
+  public apply_mpas_soil_moisture
 
   interface field_create
      module procedure field_create_grid
@@ -1336,6 +1337,63 @@ contains
     ! print *, "end field_create_grid rc =", rc
 
   end function
+
+  !-----------------------------------------------------------------------------
+
+  subroutine apply_mpas_soil_moisture(did, initialize, excess_mm)
+    ! Update hydro's soil moisture (LSM/dummy grid) from the MPAS imports.
+    !
+    ! initialize = .true.: hydro has no soil state of its own (cold start),
+    !   so take MPAS's absolute values, regridded (smc1-4, sh2ox1-4).
+    ! initialize = .false.: scale hydro's own state by the ratio of MPAS soil
+    !   moisture after/before this step's physics (smcratio, sh2oratio):
+    !     smc   = smc   * smcratio     total water follows MPAS
+    !     sh2ox = sh2ox * sh2oratio    liquid water follows MPAS
+    !   This keeps hydro's fine-grid pattern, which absolute values from the
+    !   coarse mesh would overwrite. Ice is not exchanged: disaggregateDomain
+    !   derives SICE = SMC - SH2OX, so freezing and thawing in MPAS show up
+    !   through the difference between the two ratios.
+    !
+    ! Afterwards smc is limited to smcmax1 and sh2ox to smc, so derived ice is
+    ! never negative. Water removed by the smcmax1 limit is returned in
+    ! excess_mm (mm of water per cell) for the caller to add to infxsrt, so
+    ! nothing is lost.
+    !
+    ! An imported value <= 0 means the cell got no MPAS data (unmapped in
+    ! the regrid); hydro's own value is kept there.
+    integer, intent(in)  :: did
+    logical, intent(in)  :: initialize
+    real,    intent(out) :: excess_mm(:,:)
+    integer :: k
+    real    :: dz_mm
+
+    excess_mm = 0.0
+    do k = 1, nlst(did)%nsoil
+      if (initialize) then
+        where (rt_domain(did)%smc_mpas_buf(:,:,k) > 0.0) &
+          rt_domain(did)%smc(:,:,k) = rt_domain(did)%smc_mpas_buf(:,:,k)
+        where (rt_domain(did)%sh2o_mpas_buf(:,:,k) > 0.0) &
+          rt_domain(did)%sh2ox(:,:,k) = rt_domain(did)%sh2o_mpas_buf(:,:,k)
+      else
+        where (rt_domain(did)%smcratio_buf(:,:,k) > 0.0) &
+          rt_domain(did)%smc(:,:,k) = rt_domain(did)%smc(:,:,k) * &
+                                      rt_domain(did)%smcratio_buf(:,:,k)
+        where (rt_domain(did)%sh2oratio_buf(:,:,k) > 0.0) &
+          rt_domain(did)%sh2ox(:,:,k) = rt_domain(did)%sh2ox(:,:,k) * &
+                                        rt_domain(did)%sh2oratio_buf(:,:,k)
+      end if
+
+      dz_mm = rt_domain(did)%subsurface%properties%sldpth(k) * 1000.0
+      where (rt_domain(did)%smcmax1 > 0.0 .and. &
+             rt_domain(did)%smc(:,:,k) > rt_domain(did)%smcmax1)
+        excess_mm = excess_mm + &
+             (rt_domain(did)%smc(:,:,k) - rt_domain(did)%smcmax1) * dz_mm
+        rt_domain(did)%smc(:,:,k) = rt_domain(did)%smcmax1
+      end where
+      rt_domain(did)%sh2ox(:,:,k) = min(rt_domain(did)%sh2ox(:,:,k), &
+                                        rt_domain(did)%smc(:,:,k))
+    end do
+  end subroutine apply_mpas_soil_moisture
 
   !-----------------------------------------------------------------------------
 

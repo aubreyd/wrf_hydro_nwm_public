@@ -248,10 +248,11 @@ module WRFHydro_NUOPC
        field_find_standardname, field_find_statename, state_fill_uniform, &
        state_fill_prescribe, state_fill_file, state_copy_tohyd, &
        state_copy_frhyd, state_check_missing, state_prescribe_missing, &
-       model_debug
+       model_debug, apply_mpas_soil_moisture
   ! TESTING
   use module_rt_data, only: &
     rt_domain
+  use config_base, only: nlst
 
   use WRFHYDRO_NUOPC_Flags
   use WRFHydro_ESMF_Extensions
@@ -311,6 +312,11 @@ module WRFHydro_NUOPC
   type(ESMF_Mesh)            :: wrfhydro_mesh
   type(ESMF_RouteHandle)     :: regrid_handle_nn_stod, regrid_handle_bl
   type(ESMF_RouteHandle)     :: regrid_handle_nn_dtos, regrid_handle_con
+
+  ! True once hydro's LSM-grid soil moisture holds real values: from a hydro
+  ! restart (RESTART_FILE set, rst_typ = 1) or from the first MPAS exchange. Until then MPAS's
+  ! absolute values are imported instead of ratios.
+  logical                    :: soil_state_initialized = .false.
 
   !-----------------------------------------------------------------------------
   contains
@@ -966,6 +972,30 @@ module WRFHydro_NUOPC
     if(ESMF_STDERRORCHECK(rc)) return ! bail out
     call wrfhydro_nuopc_ini(is%wrap%did,vm,clock,is%wrap%forcingDir,rc=rc)
     if(ESMF_STDERRORCHECK(rc)) return ! bail out
+
+    ! MPAS coupling goes through a dummy LSM grid that is the routing grid,
+    ! and the coupling code indexes the two grids one-to-one.
+    if (nlst(is%wrap%did)%AGGFACTRT /= 1) then
+      call ESMF_LogSetError(ESMF_RC_ARG_BAD, &
+        msg="MPAS-Hydro coupling requires AGGFACTRT = 1 in hydro.namelist "// &
+            "(the LSM grid must be the routing grid)", &
+        line=__LINE__, file=__FILE__, rcToReturn=rc)
+      return
+    endif
+
+    ! Hydro's soil moisture is only valid if it came from a hydro restart:
+    ! one is read only when RESTART_FILE is set, and soil moisture is taken
+    ! from it only with rst_typ = 1.
+    soil_state_initialized = &
+      (len_trim(nlst(is%wrap%did)%restart_file) > 0 .and. &
+       nlst(is%wrap%did)%rst_typ == 1)
+    if (soil_state_initialized) then
+      call ESMF_LogWrite("WRFH: soil moisture from hydro restart; "// &
+        "MPAS soil moisture applied as ratios", ESMF_LOGMSG_INFO)
+    else
+      call ESMF_LogWrite("WRFH: no hydro soil restart; soil moisture "// &
+        "initialized from MPAS at the first exchange", ESMF_LOGMSG_INFO)
+    endif
     ! SFCRUNOFF IS 0 AT THIS POINT
 
     ! get hgrid for domain id
@@ -1660,6 +1690,41 @@ subroutine CheckImport(gcomp, rc)
 
   !-----------------------------------------------------------------------------
 
+  subroutine apply_mpas_land_imports(did, importState, rc)
+    ! Apply the regridded MPAS land imports to hydro's state, before hydro
+    ! steps. Soil moisture: absolute values on the first exchange without
+    ! a hydro restart, ratios after that (see apply_mpas_soil_moisture).
+    ! Water removed by the smcmax limit goes to infxsrt.
+    integer, intent(in)          :: did
+    type(ESMF_State), intent(in) :: importState
+    integer, intent(out)         :: rc
+    real, allocatable            :: excess_mm(:,:)
+    logical                      :: initialize
+
+    rc = ESMF_SUCCESS
+    initialize = .not. soil_state_initialized
+    if (initialize) then
+      if (.not. (NUOPC_IsConnected(importState, fieldName="smc1") .and. &
+                 NUOPC_IsConnected(importState, fieldName="sh2ox1"))) then
+        call ESMF_LogSetError(ESMF_RC_ARG_BAD, &
+          msg="Hydro soil moisture needs initializing (no hydro restart "// &
+              "with rst_typ = 1) but MPAS smc/sh2ox fields are not connected", &
+          line=__LINE__, file=__FILE__, rcToReturn=rc)
+        return
+      endif
+      call ESMF_LogWrite("WRFH: initializing soil moisture from MPAS", &
+        ESMF_LOGMSG_INFO)
+    endif
+
+    allocate(excess_mm(rt_domain(did)%ix, rt_domain(did)%jx))
+    call apply_mpas_soil_moisture(did, initialize, excess_mm)
+    soil_state_initialized = .true.
+
+    rt_domain(did)%infxsrt = rt_domain(did)%infxsrt + excess_mm
+  end subroutine apply_mpas_land_imports
+
+  !-----------------------------------------------------------------------------
+
   subroutine ModelAdvance(gcomp, rc)
     type(ESMF_GridComp)  :: gcomp
     integer, intent(out) :: rc
@@ -1819,6 +1884,9 @@ subroutine CheckImport(gcomp, rc)
        call regrid_import_mesh_to_grid(wrfhydro_grid_l, wrfhydro_mesh, &
             is%wrap%NStateImp(1), did=is%wrap%did, memflg=is%wrap%memr_import)
        ! print *, " -- this is where it was breaking in parallel, still? --"
+
+       call apply_mpas_land_imports(is%wrap%did, is%wrap%NStateImp(1), rc)
+       if (ESMF_STDERRORCHECK(rc)) return
     end if
 
     ! it is zero here, good!
