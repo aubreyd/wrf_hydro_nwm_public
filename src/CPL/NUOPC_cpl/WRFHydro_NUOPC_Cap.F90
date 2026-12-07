@@ -952,7 +952,7 @@ module WRFHydro_NUOPC
 
        ! write to hydro.fullres.nc
        call wrfhydro_write_full_resolution_file(wrfhydro_grid_p1, &
-            wrfhydro_mesh, regrid_handle_con, regrid_handle_nn_stod, &
+            wrfhydro_mesh, regrid_handle_bl, regrid_handle_nn_stod, &
             regrid_handle_nn_dtos, vm)
        if (rank == 0) print *, "Created ", full_resolution_file
        stop "Full Resolution File Created, Restart Hydro With Any NP"

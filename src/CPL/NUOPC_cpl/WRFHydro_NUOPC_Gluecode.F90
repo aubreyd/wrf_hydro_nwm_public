@@ -765,11 +765,11 @@ contains
   end subroutine read_mesh_var_and_regrid_i
 
   subroutine wrfhydro_write_full_resolution_file(wrfhydro_grid, wrfhydro_mesh, &
-       regrid_handle_con, regrid_handle_nn_stod, regrid_handle_nn_dtos, vm)
+       regrid_handle_bl, regrid_handle_nn_stod, regrid_handle_nn_dtos, vm)
     use netcdf
     type(ESMF_Grid), intent(in) :: wrfhydro_grid
     type(ESMF_Mesh), intent(in) :: wrfhydro_mesh
-    type(ESMF_RouteHandle), intent(inout) :: regrid_handle_con
+    type(ESMF_RouteHandle), intent(inout) :: regrid_handle_bl
     type(ESMF_RouteHandle), intent(inout) :: regrid_handle_nn_stod
     type(ESMF_RouteHandle), intent(inout) :: regrid_handle_nn_dtos
     type(ESMF_VM), intent(in) :: vm
@@ -902,10 +902,12 @@ contains
     call read_mesh_var_and_regrid('landmask', landmask, ncid, nCells, &
          cell_ids, rank, gathered, &
          regrid_handle_nn_stod, srcPtr, dstPtr, f_src, f_dst)
-    ! conservative regridding
+    ! Bilinear for terrain: conservative regridding from the coarse mesh is
+    ! constant within each MPAS cell, giving stair-stepped terrain with flat
+    ! cells and steps at cell edges, which breaks the routing slopes.
     call read_mesh_var_and_regrid('ter', hgt, ncid, nCells, &
          cell_ids, rank, gathered, &
-         regrid_handle_con, srcPtr, dstPtr, f_src, f_dst)
+         regrid_handle_bl, srcPtr, dstPtr, f_src, f_dst)
 
     ! Coordinates describe the destination cells, not interpolated MPAS
     ! locations. Gather the same south-to-north grid used for these fields.
