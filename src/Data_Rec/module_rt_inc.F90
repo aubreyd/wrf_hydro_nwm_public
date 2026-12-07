@@ -251,6 +251,13 @@ module module_rt_inc
   !!! define land surface grid variables
       REAL,    allocatable, DIMENSION(:,:,:) :: SMC,STC,SH2OX
       REAL,    allocatable, DIMENSION(:,:)   :: SMCMAX1,SMCWLT1,SMCREF1
+      ! MPAS-Hydro coupling: staging buffers on the LSM (dummy) grid that the
+      ! NUOPC import fields are bound to. MPAS sends ratios (and, for a hydro
+      ! cold start, absolute values) that the cap applies to SMC/SH2OX/INFXSRT,
+      ! so the import fields must not be bound to those state arrays directly.
+      REAL,    allocatable, DIMENSION(:,:,:) :: SMCRATIO_BUF, SH2ORATIO_BUF
+      REAL,    allocatable, DIMENSION(:,:,:) :: SMC_MPAS_BUF, SH2O_MPAS_BUF
+      REAL,    allocatable, DIMENSION(:,:)   :: SFCHEADRECV_BUF
       INTEGER, allocatable, DIMENSION(:,:)   :: VEGTYP
       REAL, allocatable, DIMENSION(:,:)      :: OV_ROUGH2d
       !REAL,    allocatable, DIMENSION(:)   :: SLDPTH

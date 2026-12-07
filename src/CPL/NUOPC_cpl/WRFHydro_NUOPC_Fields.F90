@@ -65,8 +65,17 @@ module wrfhydro_nuopc_fields
   logical, parameter :: EXPORT_SH20 = .true.
   ! logical, parameter :: EXPORT_SH20 = .false.
 
+  ! Fill value for mesh elements outside the hydro domain. The grid-to-mesh
+  ! regrid only writes mesh elements it maps to, so exported values there
+  ! keep this seed and MPAS skips them (keeping its own value). Must match
+  ! coupling_missing_value in MPAS's mpas_fields.F90. -9999 is exact in
+  ! single precision. Never seed a field that is regridded mesh-to-grid
+  ! with it: conservative blending at partial overlaps would mix it into
+  ! real values.
+  real(ESMF_KIND_R8), parameter, public :: coupling_missing_value = -9999.0_ESMF_KIND_R8
+
   ! Initialize metadata at runtime without constructing the ESMF members.
-  type(cap_fld_type), target :: cap_fld_list(22)
+  type(cap_fld_type), target :: cap_fld_list(39)
   logical :: cap_fld_list_initialized = .false.
 
   public cap_fld_list
@@ -109,6 +118,9 @@ contains
   subroutine initialize_cap_fld_list()
     ! Initialize once so later calls cannot overwrite configured metadata.
     ! ESMF fields and route handles are created separately when first needed.
+    integer :: n, k
+    character(len=1) :: ks
+
     if (cap_fld_list_initialized) return
 
     call set_field_metadata(cap_fld_list(1), &
@@ -123,81 +135,89 @@ contains
          "inst_soil_temperature", "stc", &
          "K     ", ESMF_REGRIDMETHOD_CONSERVE, &
          TMP_IMPORT_T, EXPORT_F, 288.d0, 3)
-    call set_field_metadata(cap_fld_list(4), &
-         "liquid_fraction_of_soil_moisture_layer_1", "sh2ox1", &
-         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_SH20, 0.20d0)
-    call set_field_metadata(cap_fld_list(5), &
-         "liquid_fraction_of_soil_moisture_layer_2", "sh2ox2", &
-         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_SH20, 0.20d0)
-    call set_field_metadata(cap_fld_list(6), &
-         "liquid_fraction_of_soil_moisture_layer_3", "sh2ox3", &
-         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_SH20, 0.20d0)
-    call set_field_metadata(cap_fld_list(7), &
-         "liquid_fraction_of_soil_moisture_layer_4", "sh2ox4", &
-         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_SH20, 0.20d0)
-    call set_field_metadata(cap_fld_list(8), &
-         "soil_moisture_fraction_layer_1", "smc1", &
-         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_SMC, 0.20d0)
-    call set_field_metadata(cap_fld_list(9), &
-         "soil_moisture_fraction_layer_2", "smc2", &
-         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_SMC, 0.20d0)
-    call set_field_metadata(cap_fld_list(10), &
-         "soil_moisture_fraction_layer_3", "smc3", &
-         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_SMC, 0.20d0)
-    call set_field_metadata(cap_fld_list(11), &
-         "soil_moisture_fraction_layer_4", "smc4", &
-         "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_SMC, 0.20d0)
-    call set_field_metadata(cap_fld_list(12), &
-         "soil_temperature_layer_1", "stc1", &
-         "K", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_F, 288.d0)
-    call set_field_metadata(cap_fld_list(13), &
-         "soil_temperature_layer_2", "stc2", &
-         "K     ", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_F, 288.d0)
-    call set_field_metadata(cap_fld_list(14), &
-         "soil_temperature_layer_3", "stc3", &
-         "K     ", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_F, 288.d0)
-    call set_field_metadata(cap_fld_list(15), &
-         "soil_temperature_layer_4", "stc4", &
-         "K     ", ESMF_REGRIDMETHOD_CONSERVE, &
-         IMPORT_T, EXPORT_F, 288.d0)
-    call set_field_metadata(cap_fld_list(16), &
+    ! Per-layer soil fields. Each direction has its own field name and
+    ! backing memory; sharing one field between import and export corrupts
+    ! the exchange.
+    n = 3
+    do k = 1, 4
+       write(ks, '(i1)') k
+       ! MPAS -> hydro: MPAS's absolute soil moisture, used only to initialize
+       ! hydro's soil state on a cold start (see apply_mpas_soil_moisture).
+       n = n + 1
+       call set_field_metadata(cap_fld_list(n), &
+            "liquid_fraction_of_soil_moisture_layer_"//ks, "sh2ox"//ks, &
+            "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
+            IMPORT_T, EXPORT_F, 0.20d0)
+       n = n + 1
+       call set_field_metadata(cap_fld_list(n), &
+            "soil_moisture_fraction_layer_"//ks, "smc"//ks, &
+            "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
+            IMPORT_T, EXPORT_F, 0.20d0)
+       ! MPAS -> hydro: ratio of MPAS soil moisture after/before this
+       ! coupling step's physics, applied to hydro's own fine-grid state.
+       n = n + 1
+       call set_field_metadata(cap_fld_list(n), &
+            "soil_moisture_ratio_layer_"//ks, "smcratio"//ks, &
+            "1", ESMF_REGRIDMETHOD_CONSERVE, &
+            IMPORT_T, EXPORT_F, 1.0d0)
+       n = n + 1
+       call set_field_metadata(cap_fld_list(n), &
+            "soil_liquid_fraction_ratio_layer_"//ks, "sh2oratio"//ks, &
+            "1", ESMF_REGRIDMETHOD_CONSERVE, &
+            IMPORT_T, EXPORT_F, 1.0d0)
+       ! hydro -> MPAS: hydro's soil moisture, aggregated to the MPAS mesh.
+       n = n + 1
+       call set_field_metadata(cap_fld_list(n), &
+            "soil_moisture_fraction_layer_"//ks//"_returned", "smcret"//ks, &
+            "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
+            IMPORT_F, EXPORT_SMC, 0.20d0)
+       n = n + 1
+       call set_field_metadata(cap_fld_list(n), &
+            "liquid_fraction_of_soil_moisture_layer_"//ks//"_returned", &
+            "sh2oret"//ks, &
+            "m3 m-3", ESMF_REGRIDMETHOD_CONSERVE, &
+            IMPORT_F, EXPORT_SH20, 0.20d0)
+       n = n + 1
+       call set_field_metadata(cap_fld_list(n), &
+            "soil_temperature_layer_"//ks, "stc"//ks, &
+            "K", ESMF_REGRIDMETHOD_CONSERVE, &
+            IMPORT_T, EXPORT_F, 288.d0)
+    end do
+    call set_field_metadata(cap_fld_list(32), &
          "soil_porosity", "smcmax1", &
          "1     ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_F, EXPORT_F, 0.45d0)
-    call set_field_metadata(cap_fld_list(17), &
+    call set_field_metadata(cap_fld_list(33), &
          "vegetation_type", "vegtyp", &
          "1     ", ESMF_REGRIDMETHOD_NEAREST_STOD, &
          IMPORT_F, EXPORT_F, 16.0d0)
-    call set_field_metadata(cap_fld_list(18), &
+    call set_field_metadata(cap_fld_list(34), &
          "surface_water_depth", "sfchead", &
          "mm    ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_F, EXPORT_SF_HEAD, 0.00d0)
-    call set_field_metadata(cap_fld_list(19), &
+    call set_field_metadata(cap_fld_list(35), &
          "time_step_infiltration_excess", "infxsrt", &
          "mm    ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 0.00d0)
-    call set_field_metadata(cap_fld_list(20), &
+    ! MPAS -> hydro: the sfchead value MPAS received from hydro last
+    ! exchange, sent back so hydro can split infxsrt into carried-over
+    ! ponding and new runoff (see redistribute_infxsrt). A plain depth with
+    ! 0.0 outside the hydro domain, so it is safe to regrid conservatively.
+    call set_field_metadata(cap_fld_list(36), &
+         "surface_water_head_received", "sfcheadrecv", &
+         "mm    ", ESMF_REGRIDMETHOD_CONSERVE, &
+         IMPORT_T, EXPORT_F, 0.00d0)
+    call set_field_metadata(cap_fld_list(37), &
          "soil_column_drainage", "soldrain", &
          "mm    ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_T, EXPORT_F, 0.00d0)
     ! These accumulated variables remain disabled: they may alias infxsrt
     ! and soldrain on the MPAS side and have caused runtime failures.
-    call set_field_metadata(cap_fld_list(21), &
+    call set_field_metadata(cap_fld_list(38), &
          "surface_runoff_accumulated", "sfcrunoff", &
          "mm    ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_F, EXPORT_F, 0.00d0)
-    call set_field_metadata(cap_fld_list(22), &
+    call set_field_metadata(cap_fld_list(39), &
          "subsurface_runoff_accumulated", "udrunoff", &
          "mm    ", ESMF_REGRIDMETHOD_CONSERVE, &
          IMPORT_F, EXPORT_F, 0.00d0)
@@ -516,63 +536,21 @@ contains
     ! LOCAL VARIABLES
     integer                    :: fieldIndex
     type(ESMF_StateItem_Flag)  :: itemType
-    integer                    :: s_smc, s_smc1, s_smc2, s_smc3, s_smc4
-    integer                    :: s_slc, s_slc1, s_slc2, s_slc3, s_slc4
     integer                    :: s_stc, s_stc1, s_stc2, s_stc3, s_stc4
     integer                    :: s_infxsrt
+    integer                    :: s_sfcheadrecv
     integer                    :: s_soldrain
     logical                    :: c_smc
     logical                    :: c_slc
     logical                    :: c_stc
     logical                    :: c_infxsrt
+    logical                    :: c_sfcheadrecv
     logical                    :: c_soldrain
     character(*), parameter :: method = "lsm_forcings"
 
-    ! total soil moisture content
-    call ESMF_StateGet(importState,itemSearch="smc", itemCount=s_smc, rc=rc)
-    call check(rc, __LINE__, file)
-    call ESMF_StateGet(importState,itemSearch="smc1",itemCount=s_smc1, rc=rc)
-    call check(rc, __LINE__, file)
-    call ESMF_StateGet(importState,itemSearch="smc2",itemCount=s_smc2, rc=rc)
-    call check(rc, __LINE__, file)
-    call ESMF_StateGet(importState,itemSearch="smc3",itemCount=s_smc3, rc=rc)
-    call check(rc, __LINE__, file)
-    call ESMF_StateGet(importState,itemSearch="smc4",itemCount=s_smc4, rc=rc)
-    call check(rc, __LINE__, file)
-    if (s_smc.gt.0) then
-      c_smc = NUOPC_IsConnected(importState, fieldName="smc")
-    elseif ((s_smc1.gt.0) .and. (s_smc2.gt.0) .and. &
-            (s_smc3.gt.0) .and. (s_smc4.gt.0)) then
-      c_smc = (NUOPC_IsConnected(importState, fieldName="smc1") .and. &
-               NUOPC_IsConnected(importState, fieldName="smc2") .and. &
-               NUOPC_IsConnected(importState, fieldName="smc3") .and. &
-               NUOPC_IsConnected(importState, fieldName="smc4"))
-    else
-      c_smc = .false.
-    end if
-
-    ! liquid soil moisture content
-    call ESMF_StateGet(importState,itemSearch="slc", itemCount=s_slc, rc=rc)
-    call check(rc, __LINE__, file)
-    call ESMF_StateGet(importState,itemSearch="sh2ox1",itemCount=s_slc1, rc=rc)
-    call check(rc, __LINE__, file)
-    call ESMF_StateGet(importState,itemSearch="sh2ox2",itemCount=s_slc2, rc=rc)
-    call check(rc, __LINE__, file)
-    call ESMF_StateGet(importState,itemSearch="sh2ox3",itemCount=s_slc3, rc=rc)
-    call check(rc, __LINE__, file)
-    call ESMF_StateGet(importState,itemSearch="sh2ox4",itemCount=s_slc4, rc=rc)
-    call check(rc, __LINE__, file)
-    if (s_slc.gt.0) then
-      c_slc = NUOPC_IsConnected(importState, fieldName="slc")
-    elseif ((s_slc1.gt.0) .and. (s_slc2.gt.0) .and. &
-            (s_slc3.gt.0) .and. (s_slc4.gt.0)) then
-      c_slc = (NUOPC_IsConnected(importState, fieldName="sh2ox1") .and. &
-               NUOPC_IsConnected(importState, fieldName="sh2ox2") .and. &
-               NUOPC_IsConnected(importState, fieldName="sh2ox3") .and. &
-               NUOPC_IsConnected(importState, fieldName="sh2ox4"))
-    else
-      c_slc = .false.
-    end if
+    ! total and liquid soil moisture arrive as per-layer ratios
+    c_smc = layers_connected("smcratio")
+    c_slc = layers_connected("sh2oratio")
 
     ! soil temperature
     call ESMF_StateGet(importState,itemSearch="stc", itemCount=s_stc, rc=rc)
@@ -606,6 +584,16 @@ contains
       c_infxsrt = .false.
     end if
 
+    ! surface head returned by MPAS, used to redistribute infxsrt
+    call ESMF_StateGet(importState,itemSearch="sfcheadrecv", &
+         itemCount=s_sfcheadrecv, rc=rc)
+    call check(rc, __LINE__, file)
+    if (s_sfcheadrecv.gt.0) then
+      c_sfcheadrecv = NUOPC_IsConnected(importState, fieldName="sfcheadrecv")
+    else
+      c_sfcheadrecv = .false.
+    end if
+
     ! soil drainage
     call ESMF_StateGet(importState,itemSearch="soldrain",itemCount=s_soldrain, rc=rc)
     call check(rc, __LINE__, file)
@@ -616,11 +604,34 @@ contains
     end if
 
     check_lsm_forcings = c_smc .and. c_slc .and. c_stc .and. &
-                         c_infxsrt .and. c_soldrain
+                         c_infxsrt .and. c_sfcheadrecv .and. c_soldrain
 
     ! print *, "WRFH NUOPC TODO: fix check_lsm_forcings"
     ! ! check_lsm_forcings = .false.
     ! check_lsm_forcings = .true.
+
+  contains
+
+    logical function layers_connected(prefix)
+      ! true if prefix1..prefix4 are all present and connected
+      character(*), intent(in) :: prefix
+      integer :: k, cnt
+      character(len=1) :: ks
+      layers_connected = .true.
+      do k = 1, 4
+        write(ks, '(i1)') k
+        call ESMF_StateGet(importState, itemSearch=prefix//ks, &
+             itemCount=cnt, rc=rc)
+        call check(rc, __LINE__, file)
+        if (cnt .le. 0) then
+          layers_connected = .false.
+        else
+          layers_connected = layers_connected .and. &
+               NUOPC_IsConnected(importState, fieldName=prefix//ks)
+        end if
+      end do
+    end function layers_connected
+
   end function
 
   !-----------------------------------------------------------------------------
@@ -974,8 +985,9 @@ contains
        call check(rc, __LINE__, file)
        call ESMF_FieldGet(field_create, farrayPtr=p, rc=rc)
        call check(rc, __LINE__, file)
-       ! p = -9999.0d0
-       p = 0.0
+       ! Seed with the out-of-domain marker; see coupling_missing_value.
+       ! Import fields are overwritten in full by the connector each exchange.
+       p = coupling_missing_value
 
        ! print *, "=== WRFH: realize, success field created mesh: ", trim(fld_name)
 
@@ -1175,46 +1187,36 @@ contains
             ungriddedLBound=(/1/), ungriddedUBound=(/nlst(did)%nsoil/), &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
-        case ('sh2ox1')
+        ! Per-layer soil fields. Imports are bound to staging buffers that
+        ! the cap applies to hydro's state; exports read the state directly.
+        case ('sh2ox1','sh2ox2','sh2ox3','sh2ox4')
           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
-            farray=rt_domain(did)%sh2ox(:,:,1), &
+            farray=rt_domain(did)%sh2o_mpas_buf(:,:,soil_layer(fld_name)), &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
-        case ('sh2ox2')
+        case ('smc1','smc2','smc3','smc4')
           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
-            farray=rt_domain(did)%sh2ox(:,:,2), &
+            farray=rt_domain(did)%smc_mpas_buf(:,:,soil_layer(fld_name)), &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
-        case ('sh2ox3')
+        case ('smcratio1','smcratio2','smcratio3','smcratio4')
           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
-            farray=rt_domain(did)%sh2ox(:,:,3), &
+            farray=rt_domain(did)%smcratio_buf(:,:,soil_layer(fld_name)), &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
-        case ('sh2ox4')
+        case ('sh2oratio1','sh2oratio2','sh2oratio3','sh2oratio4')
           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
-            farray=rt_domain(did)%sh2ox(:,:,4), &
+            farray=rt_domain(did)%sh2oratio_buf(:,:,soil_layer(fld_name)), &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
-        case ('smc1')
-           ! print *, "rt_domain(did)%smc(1:2,1:2,1) = ", rt_domain(did)%smc(1:2,1:2,1)
-
-           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
-            farray=rt_domain(did)%smc(:,:,1), &
-            indexflag=ESMF_INDEX_DELOCAL, rc=rc)
-           call check(rc, __LINE__, file)
-        case ('smc2')
+        case ('smcret1','smcret2','smcret3','smcret4')
           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
-            farray=rt_domain(did)%smc(:,:,2), &
+            farray=rt_domain(did)%smc(:,:,soil_layer(fld_name)), &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
-        case ('smc3')
+        case ('sh2oret1','sh2oret2','sh2oret3','sh2oret4')
           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
-            farray=rt_domain(did)%smc(:,:,3), &
-            indexflag=ESMF_INDEX_DELOCAL, rc=rc)
-          call check(rc, __LINE__, file)
-        case ('smc4')
-          field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
-            farray=rt_domain(did)%smc(:,:,4), &
+            farray=rt_domain(did)%sh2ox(:,:,soil_layer(fld_name)), &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
         case ('smcmax1')
@@ -1258,6 +1260,11 @@ contains
         case ('infxsrt')
           field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
             farray=rt_domain(did)%infxsrt, &
+            indexflag=ESMF_INDEX_DELOCAL, rc=rc)
+          call check(rc, __LINE__, file)
+        case ('sfcheadrecv')
+          field_create = ESMF_FieldCreate(name=fld_name, grid=grid, &
+            farray=rt_domain(did)%sfcheadrecv_buf, &
             indexflag=ESMF_INDEX_DELOCAL, rc=rc)
           call check(rc, __LINE__, file)
         case ('soldrain')
@@ -1329,6 +1336,21 @@ contains
     ! print *, "end field_create_grid rc =", rc
 
   end function
+
+  !-----------------------------------------------------------------------------
+
+  integer function soil_layer(fld_name)
+    ! soil layer index from the trailing digit of a per-layer field name
+    character(*), intent(in) :: fld_name
+    integer :: ios
+    read(fld_name(len_trim(fld_name):len_trim(fld_name)), '(i1)', iostat=ios) &
+         soil_layer
+    if (ios /= 0 .or. soil_layer < 1 .or. soil_layer > nlst(1)%nsoil) then
+      call ESMF_LogWrite("WRFH: no soil layer in field name "//trim(fld_name), &
+           ESMF_LOGMSG_ERROR)
+      error stop "WRFH: no soil layer in field name"
+    end if
+  end function soil_layer
 
   !-----------------------------------------------------------------------------
 
@@ -1554,22 +1576,14 @@ contains
             rt_domain(did)%sh2ox = farrayPtr3d
           case ('stc')
             rt_domain(did)%stc = farrayPtr3d
-          case ('sh2ox1')
-            rt_domain(did)%sh2ox(:,:,1) = farrayPtr2d
-          case ('sh2ox2')
-            rt_domain(did)%sh2ox(:,:,2) = farrayPtr2d
-          case ('sh2ox3')
-            rt_domain(did)%sh2ox(:,:,3) = farrayPtr2d
-          case ('sh2ox4')
-            rt_domain(did)%sh2ox(:,:,4) = farrayPtr2d
-          case ('smc1')
-            rt_domain(did)%smc(:,:,1) = farrayPtr2d
-          case ('smc2')
-            rt_domain(did)%smc(:,:,2) = farrayPtr2d
-          case ('smc3')
-            rt_domain(did)%smc(:,:,3) = farrayPtr2d
-          case ('smc4')
-            rt_domain(did)%smc(:,:,4) = farrayPtr2d
+          case ('sh2ox1','sh2ox2','sh2ox3','sh2ox4')
+            rt_domain(did)%sh2o_mpas_buf(:,:,soil_layer(ItemNameList(n))) = farrayPtr2d
+          case ('smc1','smc2','smc3','smc4')
+            rt_domain(did)%smc_mpas_buf(:,:,soil_layer(ItemNameList(n))) = farrayPtr2d
+          case ('smcratio1','smcratio2','smcratio3','smcratio4')
+            rt_domain(did)%smcratio_buf(:,:,soil_layer(ItemNameList(n))) = farrayPtr2d
+          case ('sh2oratio1','sh2oratio2','sh2oratio3','sh2oratio4')
+            rt_domain(did)%sh2oratio_buf(:,:,soil_layer(ItemNameList(n))) = farrayPtr2d
           case ('smcmax1')
             rt_domain(did)%smcmax1 = farrayPtr2d
           case ('stc1')
@@ -1587,6 +1601,8 @@ contains
               farrayPtr2d
           case ('infxsrt')
             rt_domain(did)%infxsrt = farrayPtr2d
+          case ('sfcheadrecv')
+            rt_domain(did)%sfcheadrecv_buf = farrayPtr2d
           case ('soldrain')
             rt_domain(did)%soldrain = farrayPtr2d
           case ('sfcrunoff')
@@ -1672,22 +1688,10 @@ contains
             farrayPtr3d = rt_domain(did)%sh2ox
           case ('stc')
             farrayPtr3d = rt_domain(did)%stc
-          case ('sh2ox1')
-            farrayPtr2d = rt_domain(did)%sh2ox(:,:,1)
-          case ('sh2ox2')
-            farrayPtr2d = rt_domain(did)%sh2ox(:,:,2)
-          case ('sh2ox3')
-            farrayPtr2d = rt_domain(did)%sh2ox(:,:,3)
-          case ('sh2ox4')
-            farrayPtr2d = rt_domain(did)%sh2ox(:,:,4)
-          case ('smc1')
-            farrayPtr2d = rt_domain(did)%smc(:,:,1)
-          case ('smc2')
-            farrayPtr2d = rt_domain(did)%smc(:,:,2)
-          case ('smc3')
-            farrayPtr2d = rt_domain(did)%smc(:,:,3)
-          case ('smc4')
-            farrayPtr2d = rt_domain(did)%smc(:,:,4)
+          case ('sh2oret1','sh2oret2','sh2oret3','sh2oret4')
+            farrayPtr2d = rt_domain(did)%sh2ox(:,:,soil_layer(ItemNameList(n)))
+          case ('smcret1','smcret2','smcret3','smcret4')
+            farrayPtr2d = rt_domain(did)%smc(:,:,soil_layer(ItemNameList(n)))
           case ('smcmax1')
             farrayPtr2d = rt_domain(did)%smcmax1
           case ('stc1')
@@ -1770,22 +1774,14 @@ contains
             missng = any(rt_domain(did)%sh2ox.eq.chkVal)
           case ('stc')
             missng = any(rt_domain(did)%stc.eq.chkVal)
-          case ('sh2ox1')
-            missng = any(rt_domain(did)%sh2ox(:,:,1).eq.chkVal)
-          case ('sh2ox2')
-            missng = any(rt_domain(did)%sh2ox(:,:,2).eq.chkVal)
-          case ('sh2ox3')
-            missng = any(rt_domain(did)%sh2ox(:,:,3).eq.chkVal)
-          case ('sh2ox4')
-            missng = any(rt_domain(did)%sh2ox(:,:,4).eq.chkVal)
-          case ('smc1')
-            missng = any(rt_domain(did)%smc(:,:,1).eq.chkVal)
-          case ('smc2')
-            missng = any(rt_domain(did)%smc(:,:,2).eq.chkVal)
-          case ('smc3')
-            missng = any(rt_domain(did)%smc(:,:,3).eq.chkVal)
-          case ('smc4')
-            missng = any(rt_domain(did)%smc(:,:,4).eq.chkVal)
+          case ('sh2ox1','sh2ox2','sh2ox3','sh2ox4')
+            missng = any(rt_domain(did)%sh2o_mpas_buf(:,:,soil_layer(ItemNameList(n))).eq.chkVal)
+          case ('smc1','smc2','smc3','smc4')
+            missng = any(rt_domain(did)%smc_mpas_buf(:,:,soil_layer(ItemNameList(n))).eq.chkVal)
+          case ('smcratio1','smcratio2','smcratio3','smcratio4')
+            missng = any(rt_domain(did)%smcratio_buf(:,:,soil_layer(ItemNameList(n))).eq.chkVal)
+          case ('sh2oratio1','sh2oratio2','sh2oratio3','sh2oratio4')
+            missng = any(rt_domain(did)%sh2oratio_buf(:,:,soil_layer(ItemNameList(n))).eq.chkVal)
           case ('smcmax1')
             missng = any(rt_domain(did)%smcmax1.eq.chkVal)
           case ('stc1')
@@ -1803,6 +1799,8 @@ contains
               .eq.chkVal)
           case ('infxsrt')
             missng = any(rt_domain(did)%infxsrt.eq.chkVal)
+          case ('sfcheadrecv')
+            missng = any(rt_domain(did)%sfcheadrecv_buf.eq.chkVal)
           case ('soldrain')
             missng = any(rt_domain(did)%soldrain.eq.chkVal)
           case default
@@ -1838,7 +1836,7 @@ contains
     type(ESMF_StateItem_Flag), allocatable :: itemTypeList(:)
     real(ESMF_KIND_R8), parameter          :: chkVal = real(ESMF_MISSING_VALUE)
     real(ESMF_KIND_R8)                     :: filVal
-    integer                                :: stat
+    integer                                :: stat, k
     character(*), parameter :: method = "state_prescribe_missing"
 
     rc = ESMF_SUCCESS
@@ -1873,30 +1871,22 @@ contains
           case ('stc')
             where (rt_domain(did)%stc.eq.chkVal) &
               rt_domain(did)%stc = filVal
-          case ('sh2ox1')
-            where (rt_domain(did)%sh2ox(:,:,1).eq.chkVal) &
-              rt_domain(did)%sh2ox(:,:,1) = filVal
-          case ('sh2ox2')
-            where (rt_domain(did)%sh2ox(:,:,2).eq.chkVal) &
-              rt_domain(did)%sh2ox(:,:,2) = filVal
-          case ('sh2ox3')
-            where (rt_domain(did)%sh2ox(:,:,3).eq.chkVal) &
-              rt_domain(did)%sh2ox(:,:,3) = filVal
-          case ('sh2ox4')
-            where (rt_domain(did)%sh2ox(:,:,4).eq.chkVal) &
-              rt_domain(did)%sh2ox(:,:,4) = filVal
-          case ('smc1')
-            where (rt_domain(did)%smc(:,:,1).eq.chkVal) &
-              rt_domain(did)%smc(:,:,1) = filVal
-          case ('smc2')
-            where (rt_domain(did)%smc(:,:,2).eq.chkVal) &
-              rt_domain(did)%smc(:,:,2) = filVal
-          case ('smc3')
-            where (rt_domain(did)%smc(:,:,3).eq.chkVal) &
-              rt_domain(did)%smc(:,:,3) = filVal
-          case ('smc4')
-            where (rt_domain(did)%smc(:,:,4).eq.chkVal) &
-              rt_domain(did)%smc(:,:,4) = filVal
+          case ('sh2ox1','sh2ox2','sh2ox3','sh2ox4')
+            k = soil_layer(itemNameList(n))
+            where (rt_domain(did)%sh2o_mpas_buf(:,:,k).eq.chkVal) &
+              rt_domain(did)%sh2o_mpas_buf(:,:,k) = filVal
+          case ('smc1','smc2','smc3','smc4')
+            k = soil_layer(itemNameList(n))
+            where (rt_domain(did)%smc_mpas_buf(:,:,k).eq.chkVal) &
+              rt_domain(did)%smc_mpas_buf(:,:,k) = filVal
+          case ('smcratio1','smcratio2','smcratio3','smcratio4')
+            k = soil_layer(itemNameList(n))
+            where (rt_domain(did)%smcratio_buf(:,:,k).eq.chkVal) &
+              rt_domain(did)%smcratio_buf(:,:,k) = filVal
+          case ('sh2oratio1','sh2oratio2','sh2oratio3','sh2oratio4')
+            k = soil_layer(itemNameList(n))
+            where (rt_domain(did)%sh2oratio_buf(:,:,k).eq.chkVal) &
+              rt_domain(did)%sh2oratio_buf(:,:,k) = filVal
           case ('smcmax1')
             where (rt_domain(did)%smcmax1.eq.chkVal) &
               rt_domain(did)%smcmax1 = filVal
@@ -1922,6 +1912,9 @@ contains
           case ('infxsrt')
             where (rt_domain(did)%infxsrt.eq.chkVal) &
               rt_domain(did)%infxsrt = filVal
+          case ('sfcheadrecv')
+            where (rt_domain(did)%sfcheadrecv_buf.eq.chkVal) &
+              rt_domain(did)%sfcheadrecv_buf = filVal
           case ('soldrain')
             where (rt_domain(did)%soldrain.eq.chkVal) &
               rt_domain(did)%soldrain = filVal

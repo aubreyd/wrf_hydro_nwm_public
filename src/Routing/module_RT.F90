@@ -233,6 +233,17 @@ CONTAINS
             rt_domain(did)%SMC   = 0.25
   allocate( rt_domain(did)%SICE (IX,JX,NSOIL) )
             rt_domain(did)%SICE  = 0.
+  ! MPAS-Hydro coupling staging buffers (see module_rt_inc)
+  allocate( rt_domain(did)%SMCRATIO_BUF  (IX,JX,NSOIL) )
+            rt_domain(did)%SMCRATIO_BUF  = 1.
+  allocate( rt_domain(did)%SH2ORATIO_BUF (IX,JX,NSOIL) )
+            rt_domain(did)%SH2ORATIO_BUF = 1.
+  allocate( rt_domain(did)%SMC_MPAS_BUF  (IX,JX,NSOIL) )
+            rt_domain(did)%SMC_MPAS_BUF  = 0.
+  allocate( rt_domain(did)%SH2O_MPAS_BUF (IX,JX,NSOIL) )
+            rt_domain(did)%SH2O_MPAS_BUF = 0.
+  allocate( rt_domain(did)%SFCHEADRECV_BUF (IX,JX) )
+            rt_domain(did)%SFCHEADRECV_BUF = 0.
   ! allocate( rt_domain(did)%dist_lsm (ixrt,jxrt,9) )
   ! allocate( rt_domain(did)%lat_lsm (ixrt,jxrt) )
   ! allocate( rt_domain(did)%lon_lsm (ixrt,jxrt) )
