@@ -2692,6 +2692,9 @@ CONTAINS
     REAL :: FRLIQ,SMCEQDEEP
     REAL :: DELTAT,RCOND,TOTWATER
     REAL :: AA,BBB,CC,DD,DX,FUNC,DFUNC,DDZ,EXPON,SMC,FLUX
+    LOGICAL :: NRCONV
+    INTEGER :: NBIS
+    DOUBLE PRECISION :: DLO, DHI, DMID, FLO, FMID
     REAL, DIMENSION(1:NSOIL) :: SMCEQ
     REAL,      DIMENSION( ims:ime, jms:jme )    :: QLAT, QRF
     INTEGER,   DIMENSION( ims:ime, jms:jme )    :: LANDMASK !-1 for water (ice or no ice) and glacial areas, 1 for land where the LSM does its soil moisture calculations
@@ -2874,6 +2877,7 @@ CONTAINS
                          FLUX = (QLAT(I,J)-QRF(I,J))/DELTAT
 
                          SMC = 0.5 * SMCMAX
+                         NRCONV = .FALSE.
 
                          DO ITER = 1, 100
                            DD = (SMC+SMCMAX)/(2.*SMCMAX)
@@ -2885,8 +2889,39 @@ CONTAINS
 
                            DX = FUNC/DFUNC
                            SMC = SMC - DX
-                           IF ( ABS (DX) < 1.E-6)EXIT
+                           IF ( ABS (DX) < 1.E-6) THEN
+                              NRCONV = .TRUE.
+                              EXIT
+                           ENDIF
                          ENDDO
+
+! Newton-Raphson can overshoot to SMC <= 0 (then NaN) when the root is far
+! below the SMCMAX/2 starting point, e.g. a deep water table with a small
+! BEXP; SMCWTD then sat at the 1.E-4 floor, and the explicit deep flux in the
+! MMF update drew the whole unsaturated zone up from the water table. In that
+! case (or without convergence), solve by bisection in log(SMC) between 1.E-4
+! and SMCMAX, where the flux decreases with SMC. Converged cells are unchanged.
+                         IF ( (.NOT. NRCONV) .OR. (.NOT. (SMC > 0. .AND. SMC < HUGE(SMC))) ) THEN
+                            DLO = LOG(1.D-4)
+                            DHI = LOG(DBLE(SMCMAX))
+                            FLO = DEEPFLUX_RESID(1.D-4)
+                            IF ( DEEPFLUX_RESID(DBLE(SMCMAX)) >= 0.D0 ) THEN
+                               SMC = SMCMAX       ! needed downward flux exceeds the conductivity at saturation
+                            ELSEIF ( FLO <= 0.D0 ) THEN
+                               SMC = 1.E-4        ! needed upward flux exceeds what the driest state gives
+                            ELSE
+                               DO NBIS = 1, 60
+                                  DMID = 0.5D0 * (DLO + DHI)
+                                  FMID = DEEPFLUX_RESID(EXP(DMID))
+                                  IF ( FMID > 0.D0 ) THEN
+                                     DLO = DMID
+                                  ELSE
+                                     DHI = DMID
+                                  ENDIF
+                               ENDDO
+                               SMC = REAL(EXP(0.5D0 * (DLO + DHI)))
+                            ENDIF
+                         ENDIF
 
                   SMCWTDXY(I,J) = MAX(SMC,1.E-4)
 
@@ -2934,6 +2969,19 @@ CONTAINS
 
 
 
+
+    CONTAINS
+
+    ! Residual of the deep-soil flux balance solved above (same expression as
+    ! FUNC), in double precision so (SMCMAX/SMC)**BEXP cannot overflow.
+    DOUBLE PRECISION FUNCTION DEEPFLUX_RESID(SMCD)
+      DOUBLE PRECISION, INTENT(IN) :: SMCD
+      DOUBLE PRECISION :: DDD
+      DDD = (SMCD + DBLE(SMCMAX)) / (2.D0*DBLE(SMCMAX))
+      DEEPFLUX_RESID = -DBLE(DKSAT) * DDD**DBLE(EXPON) *                          &
+                       ( DBLE(CC) * ( (DBLE(SMCMAX)/SMCD)**DBLE(BEXP) - 1.D0 ) + 1.D0 ) &
+                       - DBLE(FLUX)
+    END FUNCTION DEEPFLUX_RESID
 
     END  SUBROUTINE GROUNDWATER_INIT
 ! ==================================================================================================
