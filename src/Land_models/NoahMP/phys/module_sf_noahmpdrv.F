@@ -3013,7 +3013,7 @@ END  SUBROUTINE EQSMOISTURE
                                 ims,ime, jms,jme, kms,kme,                    &
                                 its,ite, jts,jte, kts,kte                     &
                                ,SMCMAX_3D ,BEXP_3D  ,PSISAT_3D ,DKSAT_3D, IOPT_IMPERV ,&  !optional in
-                                KLAT2D )                                              !optional in
+                                KLAT2D, SY2D )                                        !optional in
 ! ----------------------------------------------------------------------
 ! Per-timestep MMF groundwater (lateral flow, groundwater-river exchange,
 ! water table update) using the Noah-MP v5 GroundWaterMmfMod. Same argument
@@ -3054,6 +3054,8 @@ END  SUBROUTINE EQSMOISTURE
     INTEGER, INTENT(IN), OPTIONAL :: IOPT_IMPERV
     ! MMF lateral conductivity [m/s] replacing the table value where > 0 (calibration)
     REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN), OPTIONAL :: KLAT2D
+    ! Specific yield [-] of a falling deep water table where > 0 (calibration)
+    REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN), OPTIONAL :: SY2D
     REAL,    DIMENSION( ims:ime, 1:NSOIL, jms:jme ) :: SMCMAX_COL3D
 
     IF (.NOT. submodule_initialized) &
@@ -3078,7 +3080,7 @@ END  SUBROUTINE EQSMOISTURE
                                its,ite, jts,jte, kts,kte,                            &
                                SMCMAX3D=SMCMAX_COL3D, BEXP3D=BEXP_3D,                &
                                PSISAT3D=PSISAT_3D,    DKSAT3D=DKSAT_3D,              &
-                               KLAT2D=KLAT2D )
+                               KLAT2D=KLAT2D, SY2D=SY2D )
     ELSE
     CALL WTABLE_mmf_noahmp_v5 (NoahmpIO_sub,                                         &
                                NSOIL     ,XLAND    ,XICE    ,XICE_THRESHOLD,         &
@@ -3090,7 +3092,7 @@ END  SUBROUTINE EQSMOISTURE
                                ids,ide, jds,jde, kds,kde,                            &
                                ims,ime, jms,jme, kms,kme,                            &
                                its,ite, jts,jte, kts,kte,                            &
-                               KLAT2D=KLAT2D )
+                               KLAT2D=KLAT2D, SY2D=SY2D )
     ENDIF
 
   END SUBROUTINE NOAHMP_WTABLE_MMF

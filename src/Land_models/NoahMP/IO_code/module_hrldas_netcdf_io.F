@@ -926,7 +926,7 @@ contains
 !---------------------------------------------------------------------------------------------------------
 
   subroutine read_mmf_params(spatial_filename, xstart, xend, ystart, yend, &
-                             fdepth, klat, pexp, has_fdepth, has_klat, has_pexp)
+                             fdepth, klat, pexp, sy, has_fdepth, has_klat, has_pexp, has_sy)
 
     ! Optional MMF groundwater parameters (RUNOFF_OPTION = 5) from the soil
     ! properties file, e.g. for calibration. Each field is optional; where a
@@ -938,12 +938,14 @@ contains
     !               default: DKSAT_TABLE * KLATFACTOR of the soil type
     !   mmf_pexp    river conductance exponent PEXP [1/m]    (>= 0)
     !               default: 1.0
+    !   mmf_sy      specific yield of a falling deep water table [-] (0 < sy < 1)
+    !               default: SMCMAX minus the equilibrium soil moisture
 
     implicit none
     character(len=*),          intent(in)  :: spatial_filename
     integer,                   intent(in)  :: xstart, xend, ystart, yend
-    real, dimension(xstart:xend,ystart:yend), intent(out) :: fdepth, klat, pexp
-    logical,                   intent(out) :: has_fdepth, has_klat, has_pexp
+    real, dimension(xstart:xend,ystart:yend), intent(out) :: fdepth, klat, pexp, sy
+    logical,                   intent(out) :: has_fdepth, has_klat, has_pexp, has_sy
 
     real, parameter :: big = 1.e20     ! values above this are treated as fill values
     real, dimension(xstart:xend,ystart:yend) :: tmp
@@ -954,6 +956,7 @@ contains
     fdepth = -1.0
     klat   = -1.0
     pexp   = -1.0
+    sy     = -1.0
 
 #ifdef _PARALLEL_
     ierr = nf90_open_par(spatial_filename, NF90_NOWRITE, HYDRO_COMM_WORLD, MPI_INFO_NULL, ncid)
@@ -987,6 +990,13 @@ contains
        where ( (tmp >= 0.0) .and. (tmp < big) ) pexp = tmp
     endif
 
+    tmp = -1.0
+    call get_2d_netcdf("mmf_sy", ncid, tmp, units, xstart, xend, ystart, yend, NOT_FATAL, ierr)
+    has_sy = (ierr == 0)
+    if (has_sy) then
+       where ( (tmp > 0.0) .and. (tmp < 1.0) ) sy = tmp
+    endif
+
     if (nf90_close(ncid) /= 0) stop "FATAL ERROR: In module_hrldas_netcdf_io.F read_mmf_params() -  NF90_CLOSE"
 
 #ifdef MPP_LAND
@@ -995,6 +1005,7 @@ contains
     if (has_fdepth) write(*,'("MMF: FDEPTH from mmf_fdepth in ", A)') trim(spatial_filename)
     if (has_klat)   write(*,'("MMF: lateral conductivity from mmf_klat in ", A)') trim(spatial_filename)
     if (has_pexp)   write(*,'("MMF: PEXP from mmf_pexp in ", A)') trim(spatial_filename)
+    if (has_sy)     write(*,'("MMF: deep specific yield from mmf_sy in ", A)') trim(spatial_filename)
 #ifdef MPP_LAND
     endif
 #endif
