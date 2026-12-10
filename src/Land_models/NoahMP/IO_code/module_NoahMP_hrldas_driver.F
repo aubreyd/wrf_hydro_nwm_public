@@ -326,9 +326,11 @@ module module_NoahMP_hrldas_driver
   REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  MMF_FDEPTH_2D  ! transmissivity e-folding depth [m]
   REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  MMF_KLAT_2D    ! lateral saturated hydraulic conductivity [m/s]
   REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  MMF_PEXP_2D    ! river conductance exponent [1/m]
+  REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  MMF_SY_2D      ! specific yield, falling deep water table [-]
   LOGICAL                                 ::  MMF_HAS_FDEPTH = .FALSE.
   LOGICAL                                 ::  MMF_HAS_KLAT   = .FALSE.
   LOGICAL                                 ::  MMF_HAS_PEXP   = .FALSE.
+  LOGICAL                                 ::  MMF_HAS_SY     = .FALSE.
 
 !------------------------------------------------------------------------
 ! Crocus
@@ -956,9 +958,11 @@ module module_NoahMP_hrldas_driver
   ALLOCATE ( MMF_FDEPTH_2D (XSTART:XEND,YSTART:YEND) )
   ALLOCATE ( MMF_KLAT_2D   (XSTART:XEND,YSTART:YEND) )
   ALLOCATE ( MMF_PEXP_2D   (XSTART:XEND,YSTART:YEND) )
+  ALLOCATE ( MMF_SY_2D     (XSTART:XEND,YSTART:YEND) )
   MMF_FDEPTH_2D = -1.0
   MMF_KLAT_2D   = -1.0
   MMF_PEXP_2D   = -1.0
+  MMF_SY_2D     = -1.0
   ALLOCATE ( AREAXY      (XSTART:XEND,YSTART:YEND) )  !
   ALLOCATE ( QRFSXY      (XSTART:XEND,YSTART:YEND) )  !
   ALLOCATE ( QSPRINGSXY  (XSTART:XEND,YSTART:YEND) )  !
@@ -1290,12 +1294,12 @@ module module_NoahMP_hrldas_driver
                              AXAJ_2D,BXAJ_2D,XXAJ_2D)
     end if
 
-    ! Optional MMF parameters (mmf_fdepth, mmf_klat, mmf_pexp); missing
+    ! Optional MMF parameters (mmf_fdepth, mmf_klat, mmf_pexp, mmf_sy); missing
     ! fields or cells keep the defaults
     if (noah_lsm%runoff_option == 5) then
         CALL READ_MMF_PARAMS(noah_lsm%SPATIAL_FILENAME, XSTART, XEND, YSTART, YEND,  &
-                             MMF_FDEPTH_2D, MMF_KLAT_2D, MMF_PEXP_2D,                  &
-                             MMF_HAS_FDEPTH, MMF_HAS_KLAT, MMF_HAS_PEXP)
+                             MMF_FDEPTH_2D, MMF_KLAT_2D, MMF_PEXP_2D, MMF_SY_2D,       &
+                             MMF_HAS_FDEPTH, MMF_HAS_KLAT, MMF_HAS_PEXP, MMF_HAS_SY)
     end if
 
     ! Tile drainage parameters: all seven required in the soil properties file
@@ -2144,7 +2148,7 @@ end subroutine land_driver_ini
                IDS,IDE, JDS,JDE, KDS,KDE,                                 &
                IMS,IME, JMS,JME, KMS,KME,                                 &
                ITS,ITE, JTS,JTE, KTS,KTE                                  &
-              ,KLAT2D=MMF_KLAT_2D                                         &
+              ,KLAT2D=MMF_KLAT_2D, SY2D=MMF_SY_2D                         &
 #ifdef SPATIAL_SOIL
               ,SMCMAX_3D=SMCMAX_3D, BEXP_3D=BEXP_3D, PSISAT_3D=PSISAT_3D,  &
                DKSAT_3D=DKSAT_3D, IOPT_IMPERV=IOPT_IMPERV                 &

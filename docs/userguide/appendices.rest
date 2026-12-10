@@ -2008,6 +2008,13 @@ are not recomputed.
    |                 | water table depth relative to its equilibrium       |
    |                 | (>= 0) [1/m]; default: 1                            |
    +-----------------+-----------------------------------------------------+
+   | mmf_sy          | Specific yield of a falling deep water table, more  |
+   |                 | than one bottom-layer thickness below the soil      |
+   |                 | (0 < mmf_sy < 1) [-]; the drained zone keeps        |
+   |                 | porosity minus mmf_sy. Default: porosity minus the  |
+   |                 | equilibrium soil moisture at the water table's      |
+   |                 | distance below the soil                             |
+   +-----------------+-----------------------------------------------------+
 
 
 
