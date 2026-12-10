@@ -925,6 +925,84 @@ contains
 
 !---------------------------------------------------------------------------------------------------------
 
+  subroutine read_mmf_params(spatial_filename, xstart, xend, ystart, yend, &
+                             fdepth, klat, pexp, has_fdepth, has_klat, has_pexp)
+
+    ! Optional MMF groundwater parameters (RUNOFF_OPTION = 5) from the soil
+    ! properties file, e.g. for calibration. Each field is optional; where a
+    ! field is missing, or a cell value is invalid (including fill values),
+    ! the default is kept, flagged here by -1:
+    !   mmf_fdepth  transmissivity e-folding depth FDEPTH [m]   (> 0)
+    !               default: FDEPTH from the MMF input (setup) file
+    !   mmf_klat    lateral saturated hydraulic conductivity [m/s] (> 0)
+    !               default: DKSAT_TABLE * KLATFACTOR of the soil type
+    !   mmf_pexp    river conductance exponent PEXP [1/m]    (>= 0)
+    !               default: 1.0
+
+    implicit none
+    character(len=*),          intent(in)  :: spatial_filename
+    integer,                   intent(in)  :: xstart, xend, ystart, yend
+    real, dimension(xstart:xend,ystart:yend), intent(out) :: fdepth, klat, pexp
+    logical,                   intent(out) :: has_fdepth, has_klat, has_pexp
+
+    real, parameter :: big = 1.e20     ! values above this are treated as fill values
+    real, dimension(xstart:xend,ystart:yend) :: tmp
+    character(len=256) :: units
+    integer :: ierr, ncid
+!------------------------------------------------------------------------------------------------------
+
+    fdepth = -1.0
+    klat   = -1.0
+    pexp   = -1.0
+
+#ifdef _PARALLEL_
+    ierr = nf90_open_par(spatial_filename, NF90_NOWRITE, HYDRO_COMM_WORLD, MPI_INFO_NULL, ncid)
+#else
+    ierr = nf90_open(spatial_filename, NF90_NOWRITE, ncid)
+#endif
+    if (ierr /= 0) then
+       write(*,'("FATAL ERROR: In read_mmf_params():  Problem opening soil properties file: ''", A, "''")') &
+            trim(spatial_filename)
+       stop
+    endif
+
+    tmp = -1.0
+    call get_2d_netcdf("mmf_fdepth", ncid, tmp, units, xstart, xend, ystart, yend, NOT_FATAL, ierr)
+    has_fdepth = (ierr == 0)
+    if (has_fdepth) then
+       where ( (tmp > 0.0) .and. (tmp < big) ) fdepth = tmp
+    endif
+
+    tmp = -1.0
+    call get_2d_netcdf("mmf_klat", ncid, tmp, units, xstart, xend, ystart, yend, NOT_FATAL, ierr)
+    has_klat = (ierr == 0)
+    if (has_klat) then
+       where ( (tmp > 0.0) .and. (tmp < big) ) klat = tmp
+    endif
+
+    tmp = -1.0
+    call get_2d_netcdf("mmf_pexp", ncid, tmp, units, xstart, xend, ystart, yend, NOT_FATAL, ierr)
+    has_pexp = (ierr == 0)
+    if (has_pexp) then
+       where ( (tmp >= 0.0) .and. (tmp < big) ) pexp = tmp
+    endif
+
+    if (nf90_close(ncid) /= 0) stop "FATAL ERROR: In module_hrldas_netcdf_io.F read_mmf_params() -  NF90_CLOSE"
+
+#ifdef MPP_LAND
+    if (my_id == IO_id) then
+#endif
+    if (has_fdepth) write(*,'("MMF: FDEPTH from mmf_fdepth in ", A)') trim(spatial_filename)
+    if (has_klat)   write(*,'("MMF: lateral conductivity from mmf_klat in ", A)') trim(spatial_filename)
+    if (has_pexp)   write(*,'("MMF: PEXP from mmf_pexp in ", A)') trim(spatial_filename)
+#ifdef MPP_LAND
+    endif
+#endif
+
+  end subroutine read_mmf_params
+
+!---------------------------------------------------------------------------------------------------------
+
   subroutine read_tile_drain_map(tdinput_flnm, xstart, xend, ystart, yend, td_fraction)
 
     ! Tile-drained fraction of each cell (0-1) for Noah-MP tile drainage
