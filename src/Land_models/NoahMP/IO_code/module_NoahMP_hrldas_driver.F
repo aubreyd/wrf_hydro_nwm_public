@@ -321,6 +321,14 @@ module module_NoahMP_hrldas_driver
   REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  QLATXY    ! lateral flow per groundwater call [m] (output only)
   REAL                                    ::  WTDDT  = 30.0    ! frequency of groundwater call [minutes]
   INTEGER                                 ::  STEPWTD = 1      ! step of groundwater call
+  ! Optional MMF parameters from the soil properties file (SPATIAL_SOIL; see
+  ! read_mmf_params). Cells < 0 are not set and keep the default.
+  REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  MMF_FDEPTH_2D  ! transmissivity e-folding depth [m]
+  REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  MMF_KLAT_2D    ! lateral saturated hydraulic conductivity [m/s]
+  REAL,    ALLOCATABLE, DIMENSION(:,:)    ::  MMF_PEXP_2D    ! river conductance exponent [1/m]
+  LOGICAL                                 ::  MMF_HAS_FDEPTH = .FALSE.
+  LOGICAL                                 ::  MMF_HAS_KLAT   = .FALSE.
+  LOGICAL                                 ::  MMF_HAS_PEXP   = .FALSE.
 
 !------------------------------------------------------------------------
 ! Crocus
@@ -945,6 +953,12 @@ module module_NoahMP_hrldas_driver
   ALLOCATE ( RIVERCONDXY (XSTART:XEND,YSTART:YEND) )  !
   ALLOCATE ( PEXPXY      (XSTART:XEND,YSTART:YEND) )  !
   ALLOCATE ( FDEPTHXY    (XSTART:XEND,YSTART:YEND) )  !
+  ALLOCATE ( MMF_FDEPTH_2D (XSTART:XEND,YSTART:YEND) )
+  ALLOCATE ( MMF_KLAT_2D   (XSTART:XEND,YSTART:YEND) )
+  ALLOCATE ( MMF_PEXP_2D   (XSTART:XEND,YSTART:YEND) )
+  MMF_FDEPTH_2D = -1.0
+  MMF_KLAT_2D   = -1.0
+  MMF_PEXP_2D   = -1.0
   ALLOCATE ( AREAXY      (XSTART:XEND,YSTART:YEND) )  !
   ALLOCATE ( QRFSXY      (XSTART:XEND,YSTART:YEND) )  !
   ALLOCATE ( QSPRINGSXY  (XSTART:XEND,YSTART:YEND) )  !
@@ -1276,6 +1290,14 @@ module module_NoahMP_hrldas_driver
                              AXAJ_2D,BXAJ_2D,XXAJ_2D)
     end if
 
+    ! Optional MMF parameters (mmf_fdepth, mmf_klat, mmf_pexp); missing
+    ! fields or cells keep the defaults
+    if (noah_lsm%runoff_option == 5) then
+        CALL READ_MMF_PARAMS(noah_lsm%SPATIAL_FILENAME, XSTART, XEND, YSTART, YEND,  &
+                             MMF_FDEPTH_2D, MMF_KLAT_2D, MMF_PEXP_2D,                  &
+                             MMF_HAS_FDEPTH, MMF_HAS_KLAT, MMF_HAS_PEXP)
+    end if
+
     ! Tile drainage parameters: all seven required in the soil properties file
     ! (without SPATIAL_SOIL, the NoahmpTable.TBL soil-type values are used)
     if (noah_lsm%tile_drainage_option > 0) then
@@ -1326,6 +1348,13 @@ module module_NoahMP_hrldas_driver
     ! the restart file.
     CALL READ_MMF_RUNOFF(noah_lsm%hrldas_setup_file, XSTART, XEND, YSTART, YEND,&
                          FDEPTHXY,EQZWT,RECHCLIM,RIVERBEDXY)
+
+    ! FDEPTH from the soil properties file (mmf_fdepth) replaces the MMF input
+    ! value where set. On a restart FDEPTHXY is then not taken from the
+    ! restart file (see below), so a changed mmf_fdepth takes effect.
+    IF (MMF_HAS_FDEPTH) THEN
+       WHERE (MMF_FDEPTH_2D > 0.0) FDEPTHXY = MMF_FDEPTH_2D
+    ENDIF
 
     ! WTDDT is used as the flux-integration time (DELTAT) inside the MMF
     ! routines, so make it equal the actual time between calls, STEPWTD*DTBL.
@@ -1480,6 +1509,10 @@ module module_NoahMP_hrldas_driver
      call get_from_restart(xstart, xend, xstart, ixfull, jxfull, "QRFSXY"    , QRFSXY     )
      call get_from_restart(xstart, xend, xstart, ixfull, jxfull, "QSPRINGSXY", QSPRINGSXY )
      call get_from_restart(xstart, xend, xstart, ixfull, jxfull, "RECHXY"    , RECHXY     )
+     ! FDEPTH does not change during a run; with mmf_fdepth in the soil
+     ! properties file it comes from there (and the MMF input file where not
+     ! set; see above), otherwise from the restart file as before.
+     if (.not. MMF_HAS_FDEPTH) &
      call get_from_restart(xstart, xend, xstart, ixfull, jxfull, "FDEPTHXY"   ,FDEPTHXY   )
      call get_from_restart(xstart, xend, xstart, ixfull, jxfull, "RIVERCONDXY",RIVERCONDXY)
      call get_from_restart(xstart, xend, xstart, ixfull, jxfull, "RIVERBEDXY" ,RIVERBEDXY )
@@ -1514,6 +1547,7 @@ module module_NoahMP_hrldas_driver
                      ,smoiseq  ,smcwtdxy ,rechxy   ,deeprechxy, areaxy ,dx, dy, msftx, msfty,&
                      wtddt    ,stepwtd  ,dtbl  ,qrfsxy ,qspringsxy  ,qslatxy,                  &
                      fdepthxy ,terrain ,riverbedxy ,eqzwt ,rivercondxy ,pexpxy ,rechclim    &
+                    ,mmf_klat=MMF_KLAT_2D                                                    &
 #ifdef SPATIAL_SOIL
                     ,smcmax_3d=SMCMAX_3D, bexp_3d=BEXP_3D, psisat_3d=PSISAT_3D               &
                     ,dksat_3d=DKSAT_3D, dwsat_3d=DWSAT_3D, iopt_imperv=IOPT_IMPERV           &
@@ -1616,6 +1650,7 @@ module module_NoahMP_hrldas_driver
                      ,smoiseq  ,smcwtdxy ,rechxy   ,deeprechxy, areaxy ,dx, dy, msftx, msfty,&
                      wtddt    ,stepwtd  ,dtbl  ,qrfsxy ,qspringsxy  ,qslatxy,                  &
                      fdepthxy ,terrain ,riverbedxy ,eqzwt ,rivercondxy ,pexpxy ,rechclim    &
+                    ,mmf_klat=MMF_KLAT_2D                                                    &
 #ifdef SPATIAL_SOIL
                     ,smcmax_3d=SMCMAX_3D, bexp_3d=BEXP_3D, psisat_3d=PSISAT_3D               &
                     ,dksat_3d=DKSAT_3D, dwsat_3d=DWSAT_3D, iopt_imperv=IOPT_IMPERV           &
@@ -1626,6 +1661,13 @@ module module_NoahMP_hrldas_driver
 
 
   endif  ! end of restart if block
+
+  ! River conductance exponent from the soil properties file (mmf_pexp) replaces
+  ! the cold-start value (1.0) or the restart value, where it is set. Applied
+  ! after GROUNDWATER_INIT, which does not depend on PEXP (WTD = EQZWT there).
+  IF (noah_lsm%runoff_option == 5 .AND. MMF_HAS_PEXP) THEN
+     WHERE (MMF_PEXP_2D >= 0.0) PEXPXY = MMF_PEXP_2D
+  ENDIF
 
   NTIME=(KHOUR)*3600./nint(dtbl)
 
@@ -2102,6 +2144,7 @@ end subroutine land_driver_ini
                IDS,IDE, JDS,JDE, KDS,KDE,                                 &
                IMS,IME, JMS,JME, KMS,KME,                                 &
                ITS,ITE, JTS,JTE, KTS,KTE                                  &
+              ,KLAT2D=MMF_KLAT_2D                                         &
 #ifdef SPATIAL_SOIL
               ,SMCMAX_3D=SMCMAX_3D, BEXP_3D=BEXP_3D, PSISAT_3D=PSISAT_3D,  &
                DKSAT_3D=DKSAT_3D, IOPT_IMPERV=IOPT_IMPERV                 &

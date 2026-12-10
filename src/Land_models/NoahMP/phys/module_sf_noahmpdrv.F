@@ -2159,7 +2159,8 @@ CONTAINS
        smoiseq  ,smcwtdxy ,rechxy   ,deeprechxy, areaxy, dx, dy, msftx, msfty,&     ! Optional groundwater
        wtddt    ,stepwtd  ,dt       ,qrfsxy     ,qspringsxy  , qslatxy    ,  &      ! Optional groundwater
        fdepthxy ,ht     ,riverbedxy ,eqzwt     ,rivercondxy ,pexpxy  ,rechclim ,  &  ! Optional groundwater
-       smcmax_3d, bexp_3d, psisat_3d, dksat_3d, dwsat_3d, iopt_imperv )                ! Optional per-layer soil
+       smcmax_3d, bexp_3d, psisat_3d, dksat_3d, dwsat_3d, iopt_imperv,                &  ! Optional per-layer soil
+       mmf_klat )                                                                         ! Optional MMF calibration
 
   IMPLICIT NONE
 
@@ -2256,6 +2257,8 @@ CONTAINS
     REAL, DIMENSION( ims:ime, 1:NSOIL, jms:jme ), INTENT(IN), OPTIONAL :: SMCMAX_3D, BEXP_3D, PSISAT_3D, &
                                                                           DKSAT_3D, DWSAT_3D
     INTEGER, INTENT(IN), OPTIONAL :: IOPT_IMPERV
+    ! MMF lateral conductivity [m/s] (calibration; used where > 0), passed to GROUNDWATER_INIT
+    REAL, DIMENSION(ims:ime,jms:jme), INTENT(IN), OPTIONAL :: MMF_KLAT
 
 !jref:start
     REAL, DIMENSION(ims:ime,jms:jme), INTENT(INOUT) :: t2mvxy        !2m temperature vegetation part (k)
@@ -2502,7 +2505,8 @@ CONTAINS
       &       smois,sh2o, smoiseq, smcwtdxy, deeprechxy, rechxy, qslatxy, qrfsxy, qspringsxy, &
       &       ids,ide, jds,jde, kds,kde,                    &
       &       ims,ime, jms,jme, kms,kme,                    &
-      &       its,ite, jts,jte, kts,kte                     )
+      &       its,ite, jts,jte, kts,kte,                    &
+      &       KLAT2D=MMF_KLAT )
              ELSE
               CALL groundwater_init ( &
       &       nsoil, zsoil , dzs  ,isltyp, ivgtyp,wtddt , &
@@ -2513,7 +2517,7 @@ CONTAINS
       &       ims,ime, jms,jme, kms,kme,                    &
       &       its,ite, jts,jte, kts,kte,                    &
       &       SMCMAX3D=SMCMAX_COL3D, BEXP3D=BEXP_3D, PSISAT3D=PSISAT_3D, &
-      &       DKSAT3D=DKSAT_3D, DWSAT3D=DWSAT_3D )
+      &       DKSAT3D=DKSAT_3D, DWSAT3D=DWSAT_3D, KLAT2D=MMF_KLAT )
              ENDIF
 
           ELSE
@@ -2639,7 +2643,8 @@ CONTAINS
             &            ids,ide, jds,jde, kds,kde,                    &
             &            ims,ime, jms,jme, kms,kme,                    &
             &            its,ite, jts,jte, kts,kte,                    &
-            &            SMCMAX3D, BEXP3D, PSISAT3D, DKSAT3D, DWSAT3D  )
+            &            SMCMAX3D, BEXP3D, PSISAT3D, DKSAT3D, DWSAT3D, &
+            &            KLAT2D )
 #ifdef MPP_LAND
   USE module_mpp_land, ONLY : mpp_land_max_int1
 #endif
@@ -2675,6 +2680,10 @@ CONTAINS
     ! values, and the deep soil moisture uses the bottom layer's.
     REAL, DIMENSION( ims:ime, 1:NSOIL, jms:jme ), INTENT(IN), OPTIONAL :: &
                                      SMCMAX3D, BEXP3D, PSISAT3D, DKSAT3D, DWSAT3D
+    ! MMF lateral conductivity [m/s] replacing the soil-type table value where
+    ! > 0 (calibration). Used in the equilibrium water table spin-up, so it also
+    ! shapes the adjusted EQZWT/RIVERBED and the derived RIVERCOND.
+    REAL, DIMENSION(ims:ime, jms:jme), INTENT(IN), OPTIONAL :: KLAT2D
 ! local
     INTEGER  :: I,J,K,ITER,itf,jtf,NITER,NCOUNT
     REAL :: BEXP,SMCMAX,PSISAT,SMCWLT,DWSAT,DKSAT
@@ -2725,7 +2734,8 @@ CONTAINS
                           ,ISLTYP,WTD,QLAT,FDEPTH,TOPO,LANDMASK,DELTAT,AREA &
                           ,ids,ide,jds,jde,kds,kde                      &
                           ,ims,ime,jms,jme,kms,kme                      &
-                          ,its,ite,jts,jte,kts,kte                      )
+                          ,its,ite,jts,jte,kts,kte                      &
+                          ,KLAT2D=KLAT2D                                )
           NCOUNT = 0
           DO J=jts,jtf
              DO I=its,itf
@@ -2783,7 +2793,8 @@ CONTAINS
                         ,ISLTYP,WTD,QLAT,FDEPTH,TOPO,LANDMASK,DELTAT,AREA &
                         ,ids,ide,jds,jde,kds,kde                      &
                         ,ims,ime,jms,jme,kms,kme                      &
-                        ,its,ite,jts,jte,kts,kte                      )
+                        ,its,ite,jts,jte,kts,kte                      &
+                        ,KLAT2D=KLAT2D                                )
 
 
 !compute flux from grounwater to rivers in the cell
@@ -2993,7 +3004,8 @@ END  SUBROUTINE EQSMOISTURE
                                 ids,ide, jds,jde, kds,kde,                    &
                                 ims,ime, jms,jme, kms,kme,                    &
                                 its,ite, jts,jte, kts,kte                     &
-                               ,SMCMAX_3D ,BEXP_3D  ,PSISAT_3D ,DKSAT_3D, IOPT_IMPERV )  !optional in
+                               ,SMCMAX_3D ,BEXP_3D  ,PSISAT_3D ,DKSAT_3D, IOPT_IMPERV ,&  !optional in
+                                KLAT2D )                                              !optional in
 ! ----------------------------------------------------------------------
 ! Per-timestep MMF groundwater (lateral flow, groundwater-river exchange,
 ! water table update) using the Noah-MP v5 GroundWaterMmfMod. Same argument
@@ -3032,6 +3044,8 @@ END  SUBROUTINE EQSMOISTURE
     REAL,    DIMENSION( ims:ime, 1:NSOIL, jms:jme ), INTENT(IN), OPTIONAL :: SMCMAX_3D, BEXP_3D, &
                                                                              PSISAT_3D, DKSAT_3D
     INTEGER, INTENT(IN), OPTIONAL :: IOPT_IMPERV
+    ! MMF lateral conductivity [m/s] replacing the table value where > 0 (calibration)
+    REAL,    DIMENSION( ims:ime, jms:jme ), INTENT(IN), OPTIONAL :: KLAT2D
     REAL,    DIMENSION( ims:ime, 1:NSOIL, jms:jme ) :: SMCMAX_COL3D
 
     IF (.NOT. submodule_initialized) &
@@ -3055,7 +3069,8 @@ END  SUBROUTINE EQSMOISTURE
                                ims,ime, jms,jme, kms,kme,                            &
                                its,ite, jts,jte, kts,kte,                            &
                                SMCMAX3D=SMCMAX_COL3D, BEXP3D=BEXP_3D,                &
-                               PSISAT3D=PSISAT_3D,    DKSAT3D=DKSAT_3D )
+                               PSISAT3D=PSISAT_3D,    DKSAT3D=DKSAT_3D,              &
+                               KLAT2D=KLAT2D )
     ELSE
     CALL WTABLE_mmf_noahmp_v5 (NoahmpIO_sub,                                         &
                                NSOIL     ,XLAND    ,XICE    ,XICE_THRESHOLD,         &
@@ -3066,7 +3081,8 @@ END  SUBROUTINE EQSMOISTURE
                                DEEPRECH  ,QSPRING  ,QSLAT   ,QRFS ,QSPRINGS  ,RECH , &
                                ids,ide, jds,jde, kds,kde,                            &
                                ims,ime, jms,jme, kms,kme,                            &
-                               its,ite, jts,jte, kts,kte                             )
+                               its,ite, jts,jte, kts,kte,                            &
+                               KLAT2D=KLAT2D )
     ENDIF
 
   END SUBROUTINE NOAHMP_WTABLE_MMF

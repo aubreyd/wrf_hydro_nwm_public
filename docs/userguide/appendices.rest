@@ -1978,6 +1978,37 @@ land cover type.
    | imperv     | Impervious fraction (optional) [0-1]                     |
    +------------+----------------------------------------------------------+
 
+With the MMF groundwater scheme (``SURFACE_RUNOFF_OPTION = 5``),
+`soil_properties.nc` may also contain the optional parameters below
+(dimensions ``Time, south_north, west_east``), e.g. for calibration. Each
+field is independent; where a field is missing, or a cell value is outside
+the valid range (including fill values), the default is used in that cell.
+The values are applied on both cold starts and restarts: they replace the
+FDEPTH and PEXP stored in the restart file. The equilibrium water table,
+riverbed and river conductance derived at cold start (which depend on
+FDEPTH and the lateral conductivity) are taken from the restart file and
+are not recomputed.
+
+.. table::
+   :width: 90%
+   :align: center
+
+   +-----------------+-----------------------------------------------------+
+   | **Variable      | **Description**                                     |
+   | name**          |                                                     |
+   +=================+=====================================================+
+   | mmf_fdepth      | Transmissivity e-folding depth FDEPTH (> 0) [m];    |
+   |                 | default: FDEPTH from the MMF input file             |
+   +-----------------+-----------------------------------------------------+
+   | mmf_klat        | Lateral saturated hydraulic conductivity (> 0)      |
+   |                 | [m/s]; default: DKSAT (table) x KLATFACTOR of the   |
+   |                 | soil type                                           |
+   +-----------------+-----------------------------------------------------+
+   | mmf_pexp        | Exponent of the river conductance dependence on the |
+   |                 | water table depth relative to its equilibrium       |
+   |                 | (>= 0) [1/m]; default: 1                            |
+   +-----------------+-----------------------------------------------------+
+
 
 
 .. _section-a10:
